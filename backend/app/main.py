@@ -1,21 +1,68 @@
+import json
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
 from app.core.config import get_settings
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("agentcloud")
-settings = get_settings()
-
-app = FastAPI(title=settings.app_name, version="0.1.0")
-app.include_router(health_router, prefix="/api")
 
 
-@app.exception_handler(Exception)
-async def safe_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    # Keep exception details and request payloads in server-side logs only.
-    logger.error("Unhandled request error", extra={"path": request.url.path, "error_type": type(exc).__name__})
-    return JSONResponse(status_code=500, content={"detail": "An unexpected error occurred."})
+class SafeErrorMiddleware:
+    """Return a generic 500 and log only a route template and exception class."""
+
+    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Callable[..., Awaitable[Any]], send: Callable[..., Awaitable[None]]) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        response_started = False
+        response_completed = False
+
+        async def track_response(message: dict[str, Any]) -> None:
+            nonlocal response_started, response_completed
+            if message["type"] == "http.response.start":
+                response_started = True
+            elif message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_completed = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, track_response)
+        except Exception as exc:
+            route = scope.get("route")
+            route_template = getattr(route, "path", "unmatched")
+            # A JSON log event avoids logging request values or exception text/tracebacks.
+            logger.error(
+                "unhandled_request %s",
+                json.dumps(
+                    {"route_template": route_template, "error_category": type(exc).__name__},
+                    separators=(",", ":"),
+                ),
+            )
+            if not response_started:
+                response = JSONResponse(
+                    status_code=500,
+                    content={"detail": "An unexpected error occurred."},
+                )
+                await response(scope, receive, send)
+            elif not response_completed:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    application = FastAPI(title=settings.app_name, version="0.1.0")
+    application.add_middleware(SafeErrorMiddleware)
+    application.include_router(health_router, prefix="/api")
+    return application
+
+
+app = create_app()

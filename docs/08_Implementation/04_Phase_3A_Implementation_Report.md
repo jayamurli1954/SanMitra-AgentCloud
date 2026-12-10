@@ -1,38 +1,39 @@
-# Phase 3A Implementation Report
+# Phase 3A Implementation and Corrective Review Report
 
-**Status:** Draft PR prepared for independent review.
-**Branch:** `phase3a/application-foundation`
+**Status:** Initial implementation merged; corrective pass prepared for independent review; Phase 3A final acceptance pending.
 **Date:** 10 December 2026
-**Implementation commit:** `ae74ad7d73d60dcd28d8d513a46e09d4b0438790`
-**PR head:** `32e9cb7` (report-link update)
-**Pull request:** [#3 — Phase 3A application foundation](https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/3) (open, draft, unmerged)
+**Initial implementation:** PR #3 merged at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`.
+**Corrective branch:** `phase3a/foundation-corrections`, based on verified `main` at that commit.
+**Corrective PR:** To be opened as a separate draft PR after changes are committed and pushed.
 
-## Delivered scope
+## Corrective actions
 
-This report covers only Phase 3A foundation. It must not be read as completion of authentication, ingestion, financial analysis, customer reporting, or MVP security acceptance.
+| Review finding | Corrective action / evidence |
+|---|---|
+| Factory boundary in ADR did not match module-level construction | Implemented `create_app()` and retained the module-level ASGI export for Uvicorn. |
+| Error log extras were not rendered; server could receive re-raised errors | Added ASGI middleware that emits a JSON log event containing only route template and exception class, returns a generic 500 before exceptions reach the server, and finishes a partially started response. Middleware behavior is covered by a negative test. Live Uvicorn logging was not separately exercised. |
+| SQLite fallback could be used accidentally | Removed Alembic's default SQLite URL. Alembic now requires `DATABASE_URL`, treats an unset environment as production, and permits SQLite only for explicit development/test. Engine factory requires an explicit environment and rejects blank URLs and non-local SQLite. |
+| PostgreSQL DBAPI driver was unspecified | Recommended synchronous Psycopg 3 with `postgresql+psycopg://`; no driver installed and no PostgreSQL connection attempted. |
+| Dependency pins and Vite 8.4.2 comparison were stale | Updated Vite candidate to 8.4.2 and refreshed the dependency approval request with current release, provenance, compatibility and advisory findings. No dependency was installed or upgraded. |
+| Dependency-aware tests/build were not prepared | Added a separate manually dispatched workflow whose job is skipped unless its required founder-approval input is true. Workflow was not run. Existing PR CI remains syntax-only. |
+| TypeScript config excluded Vite config | Added `vite.config.ts` to `tsconfig.json`; TypeScript compilation remains unverified because packages were not installed. |
+| Report and project docs described PR #3 as open | Updated status to record the verified merge and separate corrective review. The review confirms merge at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`. |
 
-## Verification record
+## Verification evidence
 
-| Check | Result | Evidence |
+| Check | Result | Evidence / limits |
 |---|---|---|
-| Backend focused tests | PASS — 3 passed, 2 dependency deprecation warnings | Ran `python -m pytest tests -q` from `backend/` using already-installed packages |
-| Backend compile check | PASS | `python -m compileall -q backend/app backend/migrations backend/tests` |
-| Frontend dependency install/build | Not run; dependency approval not obtained | See dependency approval request |
-| Browser connectivity demo | Not run; frontend dependencies unavailable | Backend health route is covered through FastAPI TestClient; browser proxy remains unverified |
-| Database migration execution | Not run; no migration exists; no DB service used | Alembic scaffold only |
-| Reference repository changes | None made; references not re-audited | Scope restriction |
-| Commit / push / deployment | None before approval | Phase workflow |
+| Baseline backend tests before changes | PASS: 3 passed, 2 warnings | Ran `python -B -m pytest -p no:cacheprovider -s tests -q` from `backend/` on the reviewed baseline; warnings were Starlette multipart and HTTPX TestClient deprecations. |
+| Corrective backend tests | PASS: 7 passed, 3 warnings | Ran `python -B -m pytest -p no:cacheprovider -s tests -q` from `backend/`. Added default environment, SQLite policy, and safe error/logging coverage. Warnings are Starlette multipart deprecation and HTTPX TestClient shortcut deprecation. |
+| Python syntax/compile | PASS | Ran `python -m compileall -q backend/app backend/migrations backend/tests`. |
+| Missing `DATABASE_URL` migration safeguard | PASS | Invoked Alembic `current` with both variables unset; it exited on the explicit `DATABASE_URL` error before creating a connection. |
+| Dependency-aware CI | Not run | Manual workflow is approval-gated; package installation remains unauthorized. |
+| Frontend TypeScript/build | Not run | No frontend dependencies installed. |
+| Browser-to-API proxy | Not run | Frontend build/dev server not run. |
+| PostgreSQL driver/migration | Not run | No driver installation, external endpoint, or migration execution. |
+| ASGI server traceback behavior | Middleware boundary covered by test; live Uvicorn process not run | Must verify in approved dependency-enabled local run before relying on server behavior. |
+| Reference repositories / production | Not accessed | No changes, customer data, deployment, paid resources, or production systems. |
 
-The PR remains a draft and unmerged for independent review.
+## Boundaries and remaining risks
 
-## Limitations and open decisions
-
-- The dependency manifests have not been installed, locked, or scanned.
-- Frontend bundle and live browser-to-API path remain unverified.
-- Docker and PostgreSQL CLI were unavailable; no PostgreSQL behavior was evaluated.
-- Production hosting, identity, workspace and tenant model, retention, database vendor, subscription contract and support model remain open.
-- No tenant isolation, security acceptance, data deletion, or production readiness is established.
-
-## Phase 2 correction carry-forward
-
-See `06_Phase_2_Correction_Register.md`. Unknown due dates, optional/mismatched controls, unsupported credit/advance/overpayment handling, and workbook resource/security controls remain implementation gates for their later phases.
+The changes remain within Phase 3A foundation and documentation. No authentication, workspaces, ingestion, financial calculations, customer reports, production infrastructure, or Phase 3B work was added. Phase 2 correction gates remain unchanged. The dependency review is a point-in-time direct-package review, not a lockfile-resolved audit or production security approval. Phase 3A remains unaccepted until the separate corrective PR is reviewed and required dependency-enabled checks are approved and completed.

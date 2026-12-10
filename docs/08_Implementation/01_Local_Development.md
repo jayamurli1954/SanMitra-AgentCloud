@@ -4,7 +4,7 @@
 
 - Python 3.11+ (the current local environment has Python and the backend libraries available).
 - Node.js 20.19+ or 22.12+ for Vite 8; this workspace has Node 24.12.0.
-- Dependencies in `backend/requirements*.txt` and `frontend/package.json` are proposed only. Do not install them until the package approval request has been accepted.
+- Dependencies in `backend/requirements*.txt` and `frontend/package.json` are proposed only. Do not install them until the package approval request has been accepted. The dependency check workflow is manually gated by an explicit approval input.
 
 ## Backend
 
@@ -34,7 +34,7 @@ Open the local Vite URL shown in the terminal. Vite proxies `/api` to `http://12
 
 ## Database and migrations
 
-No database is required to start the health API. The migration scaffold uses `DATABASE_URL` when set; otherwise its local-only Alembic config points at `backend/agentcloud.local.db`, which is git-ignored. No migration has been generated or executed. Do not point this scaffold at a production or customer database.
+No database is required to start the health API. Alembic now requires an explicit `DATABASE_URL` and fails before connecting when it is missing. SQLite is allowed only when `AGENTCLOUD_ENV` is explicitly `development` or `test`; an unset environment defaults to production in both application settings and the migration scaffold. Set `AGENTCLOUD_ENV=development` explicitly for local SQLite use. No migration has been generated or executed. Do not point this scaffold at a production or customer database. PostgreSQL is a proposed future dialect using `postgresql+psycopg://`; no driver is installed and no database endpoint was contacted.
 
 ## Environment
 

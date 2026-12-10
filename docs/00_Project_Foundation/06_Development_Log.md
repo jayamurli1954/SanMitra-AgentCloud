@@ -25,3 +25,13 @@
 - Added proposed exact dependency manifests but did not install packages. No migration, commit, push, or deployment was performed.
 - Carried Phase 2 corrections into implementation gates; amended Business Brief Markdown encoding without changing historical results.
 - Local tool availability: Python backend libraries and Node/npm were preinstalled; no Docker or PostgreSQL CLI. Frontend build remains pending dependency approval.
+
+## 10 December 2026 — Phase 3A independent review corrections
+
+- Verified GitHub PR #3 is closed and merged; merge commit is `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`. Local `main` and `origin/main` matched this commit and were clean at review start.
+- Created `phase3a/foundation-corrections` from that verified `main`; preserved `phase3a/application-foundation` and the merge history.
+- Added a FastAPI application factory, sanitized JSON error logging middleware, and negative generic-500/log-content tests. Added safe environment defaults and SQLite/Alembic safeguards; the migration command fails before connection when `DATABASE_URL` is absent.
+- Updated the dependency review and proposed Vite 8.4.2 pin after checking release metadata/advisories. No dependency installation, lockfile generation, database connection, or migration occurred.
+- Added a separate manual GitHub Actions dependency-check workflow gated by a founder-approval boolean; retained the existing no-install syntax workflow. The gated workflow has not been run.
+- Backend corrective suite: 7 passed with 3 deprecation warnings. Python compile check passed. Frontend build, browser connectivity, live Uvicorn run, package audit, and PostgreSQL behavior remain unverified.
+- Phase 3A final acceptance remains pending independent review of the separate corrective PR. No Phase 3B work was started.

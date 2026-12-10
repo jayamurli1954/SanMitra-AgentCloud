@@ -1,8 +1,13 @@
+import json
+import logging
+
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.db.session import create_database_engine
-from app.main import app
+from app.main import SafeErrorMiddleware, app
 
 
 def test_health_reports_liveness_only() -> None:
@@ -19,9 +24,47 @@ def test_settings_are_read_from_environment(monkeypatch) -> None:
     assert settings.database_url == "sqlite://"
 
 
+def test_settings_default_to_safe_environment(monkeypatch) -> None:
+    monkeypatch.delenv("AGENTCLOUD_ENV", raising=False)
+    assert get_settings().environment == "production"
+
+
 def test_engine_factory_does_not_connect_until_used() -> None:
-    engine = create_database_engine("sqlite://")
+    engine = create_database_engine("sqlite://", environment="development")
     try:
         assert engine.url.database is None
     finally:
         engine.dispose()
+
+
+def test_engine_factory_restricts_sqlite_to_local_environments() -> None:
+    with pytest.raises(ValueError, match="development or test"):
+        create_database_engine("sqlite:///agentcloud.db", environment="production")
+
+
+def test_engine_factory_rejects_blank_url() -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        create_database_engine("   ", environment="development")
+
+
+def test_unexpected_error_returns_generic_response_and_safe_structured_log(caplog) -> None:
+    application = FastAPI()
+    application.add_middleware(SafeErrorMiddleware)
+
+    @application.get("/api/items/{item_id}")
+    async def fail_request(item_id: str) -> None:
+        raise RuntimeError("sensitive financial payload and credential")
+
+    with caplog.at_level(logging.ERROR, logger="agentcloud"):
+        response = TestClient(application).get("/api/items/customer-secret-id")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "An unexpected error occurred."}
+    assert "sensitive financial payload" not in caplog.text
+    assert "customer-secret-id" not in caplog.text
+    assert "Traceback" not in caplog.text
+    event = json.loads(caplog.records[0].message.removeprefix("unhandled_request "))
+    assert event == {
+        "route_template": "/api/items/{item_id}",
+        "error_category": "RuntimeError",
+    }

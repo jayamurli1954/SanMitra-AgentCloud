@@ -11,14 +11,18 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 database_url = os.getenv("DATABASE_URL")
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+environment = os.getenv("AGENTCLOUD_ENV", "production").lower()
+if not database_url:
+    raise RuntimeError("DATABASE_URL must be set explicitly before running Alembic")
+if database_url.startswith("sqlite") and environment not in {"development", "test"}:
+    raise RuntimeError("SQLite migrations are only allowed in development or test environments")
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    context.configure(url=config.get_main_option("sqlalchemy.url"), target_metadata=target_metadata,
+    context.configure(url=database_url, target_metadata=target_metadata,
                       literal_binds=True, dialect_opts={"paramstyle": "named"})
     with context.begin_transaction():
         context.run_migrations()
