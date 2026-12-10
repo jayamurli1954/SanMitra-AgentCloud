@@ -12,7 +12,7 @@ Use Founder-confirmed, Proposed, Verified in source, Repository-declared, Histor
 6. Independently review and validate in staging.
 7. Obtain founder acceptance before release.
 
-Phase 0 documentation is authorized; application implementation is not. Phase 1 requires explicit approval after the Phase 0 report.
+Phase 3A application foundation is authorized on `phase3a/application-foundation`. Keep the work within the approved 3A scope and submit a PR for independent review; do not merge. Phases 3B–3F and Phase 4 each require separate approval. Do not install proposed dependencies before presenting package, purpose, security implications, and install requirements for approval.
 
 ## Repository protection
 D:\sanmitra_unified-Next and D:\SSDV are read-only references. Existing local changes and untracked items are protected user work. Never reset, clean, stash, overwrite, stage, commit, switch branches, or push them for AgentCloud.

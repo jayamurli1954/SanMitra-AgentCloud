@@ -1,0 +1,62 @@
+# Phase 3A — Application Foundation and Engineering Architecture
+
+**Status:** Authorized / implementation in progress; approval date 10 December 2026
+**Branch:** `phase3a/application-foundation`
+**Phase boundary:** Phase 3A only. No Phase 3B–3F work is authorized by this document.
+
+## 1. Objective
+
+Establish the smallest maintainable foundation for the independent CFO Agent product: backend and frontend skeletons, a liveness/connectivity path, environment configuration, database/migration scaffolding, safe errors/logging, focused tests, CI foundation, and local setup documentation. This is engineering scaffolding, not a customer-ready product.
+
+## 2. Scope ledger
+
+| Item | Phase 3A treatment |
+|---|---|
+| Backend | FastAPI application boundary with `/api/health` liveness route |
+| Frontend | React + TypeScript + Vite shell; local health request through same-origin dev proxy |
+| Data | SQLAlchemy declarative base and explicit engine factory; Alembic migration scaffold; no model, automatic connection, or migration execution |
+| Configuration | Environment-based development config; no secret values committed |
+| Errors/logging | Generic client error for unexpected failures; path and exception class only in server log; never log request bodies, financial values, or secrets |
+| CI | No-dependency Python syntax check; it is not a substitute for dependency-aware tests/build |
+| Tests | Local health endpoint/config smoke tests using dependencies already present in the workspace |
+| Dependencies | Exact proposed manifests only; no install performed. Approval list is in `05_Dependency_Approval_Request.md` |
+| Product features | Authentication, workspace/tenant isolation, entitlements, ingestion, analysis, brief, reports, production operations all deferred |
+
+## 3. Approved direction vs proposed engineering choices
+
+**Approved direction:** AgentCloud is a separate commercial product; CFO Agent with integrated Business Brief is the first offer; reference repositories are read-only; calculations are deterministic; no real customer data, paid service, production deployment, or external AI in this phase.
+
+**Phase 3A implementation choices (proposed and reversible):** Python/FastAPI service, React/TypeScript/Vite browser client, SQLAlchemy/Alembic persistence boundary, a local development origin proxy, and a modular monolith. These choices support a small vertical slice but do not settle production hosting, database vendor, identity provider, tenant schema, encryption/key management, retention, subscription provider, or AI provider.
+
+## 4. Service shape and trust boundaries
+
+```text
+Browser shell ── same-origin /api proxy (local development only) ── FastAPI
+                                                                      │
+                                                        explicit future DB engine
+```
+
+The current health response indicates process liveness only; it does not imply database readiness, identity, tenant context, or service availability. The database engine factory is inert until explicitly called. Alembic is a schema-change tool only; no migration has been generated or run. Production topology must be decided before deployment.
+
+## 5. Security baseline and limitations
+
+- No CORS wildcard, authentication bypass, tenant identity, or customer-data handling is introduced.
+- Error responses do not expose exception details. Logs exclude request payloads and exception messages.
+- The health route is intentionally unauthenticated and reveals only a generic liveness status. Before production use, availability probing, rate exposure, and health endpoint policy need an operational decision.
+- The default local Alembic URL points to an ignored local SQLite file. It is not a production database recommendation.
+- No claim of tenant isolation, encryption at rest, authorization, secure file handling, or production readiness is made.
+- The dependency list has not been installed, locked, audited, or exercised as a clean install. Version pins are proposals subject to founder review.
+
+## 6. Acceptance evidence
+
+Phase 3A may be proposed complete when the local backend health/config tests pass, Python compile check passes, the frontend project files are structurally reviewed, a dependency approval request is published, local instructions match the implementation, and the diff contains no reference-repository changes. Frontend build/live browser verification is conditional on separate dependency-install approval. The PR must remain unmerged for independent review.
+
+## 7. Deferred phase boundaries
+
+- **3B:** approved identity/session, account/company/workspace model, role matrix, consent/revocation, entitlements, and negative authorization tests.
+- **3C:** accepted workbook contract, upload security limits, quarantine/temp lifecycle, formulas/external content policy, parser limits, row-level lineage and adversarial workbook tests.
+- **3D:** corrected unknown-due-date handling, optional/mismatched control totals, negative/credit balance policy, deterministic golden tests, source traceability, and Business Brief output.
+- **3E:** authenticated customer UX, scoped report history/downloads, accessibility and report leakage tests.
+- **3F:** cross-tenant and entitlement bypass tests, retention/deletion, backup/restore, operational runbooks, privacy review, and MVP acceptance.
+
+No work on those phases should be inferred from this scaffolding.

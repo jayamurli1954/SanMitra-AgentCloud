@@ -1,34 +1,42 @@
-﻿# SanMitra AgentCloud
+# SanMitra AgentCloud
 
-SanMitra AgentCloud is a proposed independent commercial line of specialized business agents, reusing SanMitra capabilities so customers can retain their current accounting systems.
+SanMitra AgentCloud is an independent commercial product. The first product is the CFO Agent with an integrated Business Brief. It is intended to give small and medium businesses traceable financial decision support while they retain their accounting systems.
 
-## Current status
+## Project status
 
-- Phase 0 foundation documentation is complete and published to the private GitHub repository on the main branch.
-- Initial sync commit: d82d6382194384324a9d55d79d75cd5b4e325fd0.
-- The Master Strategy remains a draft pending founder approval.
-- No AgentCloud application source has been created; Phase 1 and implementation have not started.
-- Codex Cloud task access and repository mounting still need to be checked in the cloud environment.
+- Phase 0 foundation and strategy: complete.
+- Phase 1 product requirements and architecture planning: complete; source documents retain draft/proposed status where decisions remain open.
+- Phase 2 targeted reuse validation and synthetic PoC: complete as a proof of concept. The 21 passing tests are not production-readiness evidence.
+- Phase 3A application foundation: authorized and in progress on `phase3a/application-foundation`.
+- Phases 3B–3F and Phase 4: pending separate approval.
 
-## GitHub repository
+## Product principles
 
-[SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud) is the private project repository. The initial commit contains the Phase 0 documents and existing audit records.
+- Keep AgentCloud independently subscribable; existing product billing and tenant plumbing are not assumed to be reusable.
+- Financial figures must come from deterministic, reproducible calculations and remain traceable to source evidence.
+- AI may explain approved calculation outputs but may not create or change financial figures.
+- Build security and tenant boundaries into the design, then prove them with tests at the service boundary before claiming isolation.
+- Reference repositories `D:\sanmitra_unified-Next` and `D:\SSDV` are read-only.
+- No production deployment, paid infrastructure, customer data, or external AI use without founder approval.
 
-## Read-only reference repositories
+## Current foundation
 
-- D:\sanmitra_unified-Next
-- D:\SSDV
+Phase 3A establishes a minimal backend health API, a minimal frontend-to-backend connectivity surface, local configuration, database/migration scaffolding, architecture decisions, and no-install CI checks. It does not implement authentication, tenancy, entitlements, workbook ingestion, financial calculations, customer dashboards, or production hosting.
 
-These are reference sources and contain local work that must be protected. Do not modify, clean, stash, commit, or push their changes as part of AgentCloud work. See docs/00_Project_Foundation/09_Repository_Baseline_Status.md for the Phase 0 snapshot.
+## Local development
+
+See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01_Local_Development.md). Dependency manifests are intentionally prepared without installation. Install only after package and security review is approved. Backend health checks can be run with the already available local Python environment; frontend build and live connectivity depend on the separately approved npm install.
 
 ## Key documents
 
-- GOALS.md and PLANS.md
-- docs/00_Project_Foundation/01_Engineering_Governance.md
-- docs/00_Project_Foundation/03_Decision_Register.md
-- docs/00_Project_Foundation/08_Codex_Independent_Review.md
-- docs/00_Project_Foundation/10_Cloud_Development_Readiness.md
-- docs/00_Project_Foundation/11_Targeted_Reuse_Validation_Plan.md
-- docs/01_Strategy/16_AgentCloud_Master_Strategy_v1.0.md
+- [`GOALS.md`](GOALS.md) — product and engineering goals.
+- [`PLANS.md`](PLANS.md) — phase gates and current status.
+- [`docs/02_Product_Requirements/17_AgentCloud_Master_PRD_v1.0.md`](docs/02_Product_Requirements/17_AgentCloud_Master_PRD_v1.0.md)
+- [`docs/02_Product_Requirements/19_CFO_Agent_MVP_Scope_Draft.md`](docs/02_Product_Requirements/19_CFO_Agent_MVP_Scope_Draft.md)
+- [`docs/03_Architecture/18_AgentCloud_Technical_Architecture_Draft.md`](docs/03_Architecture/18_AgentCloud_Technical_Architecture_Draft.md)
+- [`docs/07_Reuse_Validation/11_Phase_2_Acceptance_Report.md`](docs/07_Reuse_Validation/11_Phase_2_Acceptance_Report.md)
+- [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md)
 
-The next proposed work is Document 17 — Master PRD and technical architecture, subject to founder approval. Publishing the project foundation does not authorize application implementation, deployment, or production changes.
+## Repository
+
+The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud). Work proceeds through a scoped pull request and independent review. A local checkout does not prove that Codex Cloud has mounted this repository or its references.
