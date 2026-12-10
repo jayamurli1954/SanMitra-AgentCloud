@@ -18,6 +18,7 @@ Statuses: Confirmed = directly stated by founder; Working assumption = authorize
 | D-012 | Protect reference repositories and their local uncommitted work | Confirmed restriction | No staging/commit/push or workspace changes there |
 | D-013 | Phase 1 planning accepted | Confirmed | PR #1 merged at d6fda1d7c3f21d23443b5066d36ceffd935f185e |
 | D-014 | Phase 2 targeted validation and synthetic PoC | Confirmed authorization | Local branch; isolated validation code only |
-| D-015 | Phase 3 implementation | Not authorized | Requires separate founder approval |
+| D-015 | Phase 3A application foundation | Authorized | `phase3a/application-foundation`; bounded to foundation only; PR required and remains unmerged |
+| D-016 | Phases 3B–3F | Pending | Each phase requires separate approval after independent review |
 
 Do not promote Phase 2 working assumptions into production requirements without founder approval.

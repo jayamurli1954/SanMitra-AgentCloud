@@ -1,19 +1,17 @@
 # SanMitra AgentCloud — Project Instructions
 
-## Repository boundaries
-This repository is the AgentCloud workspace. The reference repositories are read-only:
-- jayamurli1954/sanmitra_unified-Next
-- jayamurli1954/SSDV
+## Project boundary
+This repository is the independent AgentCloud product. The reference repositories `D:\sanmitra_unified-Next` and `D:\SSDV` are strictly read-only. Do not alter their worktrees, files, or remote refs. Never access production systems or customer data. Do not include secrets or financial payloads in logs.
 
-Never alter their working trees or remote refs. Protect local uncommitted work. Do not access production systems, customer records, secrets or credentials.
+## Current authorization — Phase 3A only
+The founder has authorized Phase 3A, Application Foundation and Engineering Architecture, on `phase3a/application-foundation`. Implement only the application skeleton, architecture decisions, safe local configuration, minimal health/connectivity path, migration framework, tests and CI foundations, and scoped documentation. Preserve Phase 2 as isolated synthetic PoC evidence. Do not start Phase 3B authentication/workspaces/entitlements, Phase 3C workbook ingestion, Phase 3D financial intelligence, Phase 3E customer dashboards/reports, or Phase 3F integration/security acceptance without a separate phase authorization.
 
-## Current authorization
-Phase 1 was accepted as a planning milestone. Phase 2 targeted source validation and an isolated synthetic proof of concept are authorized on `phase2/targeted-reuse-validation`. Authorization includes documentation and code/fixtures under `validation/phase2/` only. Do not modify product source, change existing financial logic, extract shared libraries, install dependencies, deploy, modify production infrastructure, or perform production transactions. Phase 3 production implementation is not authorized. Open a PR to `main` after Phase 2; do not merge it.
+No deployment, paid service provisioning, external AI, production access, real customer data, or changes to either reference repository are authorized. Do not install dependencies without first reporting each package, purpose, security implications, and installation requirements and receiving approval. Creating manifests is allowed; installing them is not.
 
-The work is running in a local Codex session. Do not claim Cloud task access unless a Cloud task actually confirms it. GitHub connector access is a separate access path.
+## Evidence and finance controls
+Clearly label decisions as approved, proposed, inferred, or open. Do not claim cloud mounts, security controls, or tenant isolation were tested unless evidence exists. Phase 2's 21/21 tests are isolated synthetic PoC tests and are not production readiness evidence. Use deterministic decimal arithmetic and source lineage for financial calculations in later authorized phases. AI must not invent, calculate, or alter financial figures.
 
-## Evidence discipline
-Classify evidence as source-verified, repository-declared, executed in isolated PoC, proposed, inferred or open. Pin source findings to exact repository SHAs. Do not report unexecuted tests as passed or infer local uncommitted work from GitHub snapshots.
+Carry these mandatory Phase 2 corrections into subsequent gates: missing due dates must be `Due Date Unknown`, excluded from confirmed overdue totals and aging buckets, and separately counted/valued; optional control totals must be reported as unavailable/not independently reconciled rather than treated as matched; mismatches block report generation; credit notes, advances, and overpayments must not be silently discarded or netted; workbook ingestion needs signature/type and ZIP/XML resource limits, formula/external-link policy, safe errors and cleanup; no customer or tenant isolation claim without boundary tests. Preserve historical PoC outputs as historical evidence.
 
-## Financial and security controls
-Use deterministic Decimal calculations and independent expected values. Make as-of date, INR currency, assumptions, missing-data handling and source evidence explicit. No forecasts, autonomous posting, payments, tax filing or external AI narration in the Phase 2 PoC. No tenant-isolation claim without tests against the actual service boundary; synthetic unit tests do not establish SaaS security.
+## Workflow
+Work only in the AgentCloud repository and authorized branch. Keep the diff limited to Phase 3A. Do not commit, merge, or deploy unless separately instructed. Open a PR against `main` and leave it unmerged. Report actual test outcomes and any environment limits. The local Codex session does not establish Codex Cloud access.
