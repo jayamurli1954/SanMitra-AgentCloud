@@ -1,18 +1,19 @@
-﻿# Risk Register
+# Risk Register
 
-| ID | Risk | Level | Mitigation/evidence |
+| ID | Risk | Level | Phase 2 mitigation/evidence |
 |---|---|---|---|
-| R-01 | Existing functions may be coupled to product internals or schemas | High | Map contracts and dependencies |
-| R-02 | SSDV local SQLite/desktop assumptions may not transfer to SaaS | High | Prove cloud execution/isolation separately |
-| R-03 | Cross-tenant or CA-client data leakage | Critical | Negative/adversarial isolation tests |
-| R-04 | Incorrect financial outputs or inconsistent formulas | Critical | Golden data, reconciliation invariants, regression |
-| R-05 | AI invents explanations or figures | High | Grounding, numeric validation, adversarial evaluation |
-| R-06 | Malformed, malicious, or incomplete imported files | High | Safe parsing, validation, quarantine, provenance |
-| R-07 | Reference worktrees contain uncommitted work | High | Preserve baseline; never clean/stash/modify |
-| R-08 | Local source may differ from GitHub baseline | High | Reconcile intended changes before cloud setup |
-| R-09 | AgentCloud demand, pricing, support and unit economics unknown | High | Interviews/pilots; measure costs and retention |
-| R-10 | Existing billing may not support independent agent entitlements | Medium-high | Trace plan-to-feature enforcement and edge cases |
-| R-11 | Connector descriptions may be overstated as live APIs | Medium | Label transport and supported formats |
-| R-12 | Data privacy/retention/provider terms unsuitable | High | Data-flow and vendor review, consent/deletion |
-| R-13 | Solo-founder support/incident response may not scale | High | Limit pilot scope and define operating runbooks |
-| R-14 | Draft pricing/budget interpreted as commitment | Medium | Mark proposal; require register approval |
+| R-01 | Existing functions are coupled to product schemas or infrastructure | High | Map contracts and direct dependencies; reference-only where standalone inputs do not match |
+| R-02 | SSDV local SQLite/desktop assumptions do not transfer to SaaS | High | Keep SSDV as methodology reference; no local connector integration |
+| R-03 | Cross-tenant or CA-client data leakage | Critical | Trace actual boundary; isolated PoC cannot prove hosted isolation |
+| R-04 | Incorrect financial outputs or inconsistent formulas | Critical | Independent synthetic golden values and executed deterministic tests |
+| R-05 | Model invents explanations or figures | High | Exclude AI narration from PoC |
+| R-06 | Malformed, malicious or incomplete workbooks | High | Parser size/type/schema checks, malformed and missing-data fixtures |
+| R-07 | Reference worktrees contain uncommitted work | High | Do not access or mutate local reference worktrees; inspect pinned GitHub snapshots only |
+| R-08 | GitHub source differs from local uncommitted changes | High | Record exact remote SHAs; Cloud and local worktree parity remain unverified |
+| R-09 | AgentCloud demand, pricing, support and unit economics unknown | High | Phase 2 technical evidence does not validate demand |
+| R-10 | Existing billing does not support standalone AgentCloud entitlements | Medium-high | Defer commercial payment integration; document separate boundary |
+| R-11 | Connector descriptions overstated as live APIs | Medium | Describe exact transport and export format; defer Tally connectivity |
+| R-12 | Privacy, retention or provider terms unsuitable | High | No real data or model provider in Phase 2 |
+| R-13 | Cloud task/repository mounts unavailable to this session | High | Use explicitly labeled local fallback; no Cloud access claims |
+| R-14 | Currency, company identity and provenance absent in source workbook contract | High | Define additive adaptation and test missing/invalid values |
+| R-15 | Open-item export lacks allocation history and credit-note semantics | High | Treat Pending amount as source-provided open balance; reject negatives and document limits |
