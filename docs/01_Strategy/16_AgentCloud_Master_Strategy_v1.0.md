@@ -1,4 +1,4 @@
-﻿# SanMitra AgentCloud Master Strategy v1.0
+# SanMitra AgentCloud Master Strategy v1.0
 
 **Document ID:** SMAC-STR-001  
 **Status:** Draft for founder approval  
@@ -35,7 +35,7 @@ CFO Agent is the proposed first offer, subject to technical reuse feasibility an
 Positioning hypothesis: **Financial intelligence without changing your accounting software.**
 
 ## 7. CFO Agent product hypothesis
-Potential inputs include Excel/CSV and validated Tally exports; integrations only where contracts are proven. Potential outputs include financial health, liquidity/working capital, receivables/payables ageing, cash forecasts, risk observations, evidence-linked explanations, reports, and Business Brief. CA multi-client access is a candidate feature, not assumed MVP scope.
+A remote-source review for Phase 1 verified an existing unified OfficeMitra .xlsx template/parser candidate with Summary, Receivables, and Payables sheets (5 MiB cap); this remains subject to AgentCloud currency, tenant/storage, provenance and privacy contract validation. This is not evidence of generic export compatibility. SSDV local Tally connectivity is not a cloud connector. Other file formats or integrations require contract validation. Potential outputs include financial health, liquidity/working capital, receivables/payables ageing, cash forecasts, risk observations, evidence-linked explanations, reports, and Business Brief. CA multi-client access is a candidate feature, not assumed MVP scope.
 
 The PRD must select the smallest useful vertical slice. Initially exclude autonomous accounting postings, record mutation, bank payments, statutory filing, autonomous investment decisions, and claims to be a qualified human CFO. Begin in read/analyze and recommend modes; prepare outputs for human review only where approved.
 
