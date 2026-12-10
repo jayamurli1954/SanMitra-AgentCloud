@@ -1,4 +1,11 @@
-﻿# Targeted Capability Reuse Validation Plan
+## Phase 1 evidence update — targeted focus
+
+Remote source revisions read-only through GitHub: unified `d1c8eb6a4336dd15c1a131f66c3debbdfad4a3e3`; SSDV `b488475cb47e29da1092712e6c3ded3004e18db0`. These are not local working-tree baselines and do not include local uncommitted changes. Cloud task mounts were not verified.
+
+The first candidate vertical slice is an `.xlsx` Summary / Receivables / Payables workbook that normalizes to a Business Snapshot. The unified upload adapter has a 5 MiB cap, alias matching, and header search in the first 20 rows. Its current route is coupled to OfficeMitra module/feature authorization and tenant-scoped persistence; the template does not establish an explicit currency or company identity. Phase 2 should focus on parser/normalizer behavior, currency and provenance gaps, authorization/storage coupling, synthetic fixture parity, and selected calculation input sufficiency. Do not repeat broad repository inventory work.
+
+Detailed source findings and use decisions are in `docs/03_Architecture/18A_Reuse_and_Integration_Decision_Matrix.md`.
+# Targeted Capability Reuse Validation Plan
 
 **Status:** Planning only; no integrations implemented.  
 **Evidence date:** 10 December 2026.  
