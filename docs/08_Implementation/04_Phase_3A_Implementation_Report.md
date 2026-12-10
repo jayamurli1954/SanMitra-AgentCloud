@@ -3,7 +3,8 @@
 **Status:** Draft PR prepared for independent review.
 **Branch:** `phase3a/application-foundation`
 **Date:** 10 December 2026
-**Commit:** `ae74ad7d73d60dcd28d8d513a46e09d4b0438790`
+**Implementation commit:** `ae74ad7d73d60dcd28d8d513a46e09d4b0438790`
+**PR head:** `32e9cb7` (report-link update)
 **Pull request:** [#3 — Phase 3A application foundation](https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/3) (open, draft, unmerged)
 
 ## Delivered scope
