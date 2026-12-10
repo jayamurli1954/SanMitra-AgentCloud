@@ -1,0 +1,54 @@
+﻿# Credentials and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+secrets/
+credentials/
+
+# Python and test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript and build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Local databases, logs, and customer data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+data/
+backups/
+customer-data/
+customer_exports/
+uploads/
+
+# Temporary and generated media/artifacts
+tmp/
+temp/
+*.tmp
+*.mp4
+*.mov
+*.wav
+*.zip
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
