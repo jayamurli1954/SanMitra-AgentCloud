@@ -1,6 +1,6 @@
 # SanMitra AgentCloud Plans
 
-Phase 0 foundation and Phase 1 product/architecture planning are complete and accepted. **Phase 2 targeted reuse validation is active** on `phase2/targeted-reuse-validation`. Phase 3 implementation remains gated on founder review of the Phase 2 report and a separate approval.
+Phase 0 foundation and Phase 1 product/architecture planning are complete and accepted. **Phase 2 targeted reuse validation is complete for review** on `phase2/targeted-reuse-validation`; draft PR #2 is open and unmerged. Phase 3 implementation remains gated on founder review of the Phase 2 report and a separate approval.
 
 | Phase | Objective | Exit condition |
 |---|---|---|

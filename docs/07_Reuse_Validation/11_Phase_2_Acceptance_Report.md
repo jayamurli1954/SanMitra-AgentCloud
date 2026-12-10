@@ -21,7 +21,7 @@
 | Deterministic sample brief produced | **PASS** | Business Brief with cash, AR/AP, aging, data warnings, evidence and review actions. |
 | Tenant/security dependencies mapped | **PASS, source-level only** | Identified current identity/feature/store dependencies and missing AgentCloud company/lifecycle boundary. No tenant-isolation test was run. |
 | Vertical slice proposal prepared | **PASS** | Document 10 lists scope, gates and prerequisites. |
-| Phase 2 PR against main | **PENDING** | To be opened after final documentation and working tree review. It must remain unmerged. |
+| Phase 2 PR against main | **OPEN** | Draft PR #2: https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/2. Unmerged; founder review requested. |
 
 ## Confirmed reuse conclusions
 

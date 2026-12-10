@@ -4,7 +4,7 @@
 
 ## GitHub synchronization
 
-Private repository `jayamurli1954/SanMitra-AgentCloud` is on `main`. Phase 0 foundation and Phase 1 planning are in main; Phase 1 PR #1 merged at `d6fda1d7c3f21d23443b5066d36ceffd935f185e`. Phase 2 local validation is completed for founder review on `phase2/targeted-reuse-validation`; the review PR is being prepared. No AgentCloud production application code is present.
+Private repository `jayamurli1954/SanMitra-AgentCloud` is on `main`. Phase 0 foundation and Phase 1 planning are in main; Phase 1 PR #1 merged at `d6fda1d7c3f21d23443b5066d36ceffd935f185e`. Phase 2 local validation is completed for founder review on `phase2/targeted-reuse-validation`; draft PR #2 is open and unmerged for founder review. No AgentCloud production application code is present.
 
 ## Cloud execution status
 
