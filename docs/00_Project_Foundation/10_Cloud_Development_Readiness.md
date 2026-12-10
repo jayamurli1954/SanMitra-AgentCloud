@@ -1,4 +1,4 @@
-﻿# Codex Cloud Development Readiness
+# Codex Cloud Development Readiness
 
 **Updated:** 10 December 2026 (Asia/Calcutta)
 
@@ -27,4 +27,3 @@ Before application development:
 
 ## Restrictions
 No Cloud task was launched or configured by this local session. No GitHub repository settings, credentials, CI, infrastructure, or reference repositories were changed.
-
