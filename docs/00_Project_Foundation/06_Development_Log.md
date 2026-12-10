@@ -35,3 +35,4 @@
 - Added a separate manual GitHub Actions dependency-check workflow gated by a founder-approval boolean; retained the existing no-install syntax workflow. The gated workflow has not been run.
 - Backend corrective suite: 7 passed with 3 deprecation warnings. Python compile check passed. Frontend build, browser connectivity, live Uvicorn run, package audit, and PostgreSQL behavior remain unverified.
 - Phase 3A final acceptance remains pending independent review of the separate corrective PR. No Phase 3B work was started.
+- PR #4 review confirmed the corrective branch at `a415acfc795b36fade688d59444eaa0412a8ea51`, open/draft/unmerged. Further updated the pending dependency workflow to require committed locks, run `pip-audit` and `npm audit`, and target a protected GitHub Environment. Added Psycopg 3.3.10 and pip-audit 2.10.1 as unapproved candidate pins; no lock resolution or package installation was performed.

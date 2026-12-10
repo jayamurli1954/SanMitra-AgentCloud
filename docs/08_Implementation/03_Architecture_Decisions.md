@@ -15,7 +15,7 @@ This register captures choices for the foundation. “Selected for Phase 3A” d
 | ADR-009 | Database/hosting | No production database or hosting selected | Open; no paid provisioning or deployment authorized |
 | ADR-010 | Financial contract | Phase 2 contract is historical evidence only, not production logic | Corrected requirements are gates for 3C/3D; no calculation code in 3A |
 | ADR-011 | AI provider | No provider or invocation in 3A | Open; external AI requires data/privacy/security approval |
-| ADR-012 | CI boundary | Existing pull-request workflow remains no-install Python syntax only; a separate manual dependency-check workflow requires an explicit approval input | Selected due install restriction; workflow has not been run; lockfile-based CI remains pending dependency approval |
+| ADR-012 | CI boundary | Existing pull-request workflow remains no-install Python syntax only; a separate manual workflow consumes committed locks and targets a protected `dependency-installation` GitHub Environment | Selected due install restriction; configure required reviewers before use; workflow has not been run |
 
 ## Consequences
 

@@ -13,9 +13,9 @@
 | Factory boundary in ADR did not match module-level construction | Implemented `create_app()` and retained the module-level ASGI export for Uvicorn. |
 | Error log extras were not rendered; server could receive re-raised errors | Added ASGI middleware that emits a JSON log event containing only route template and exception class, returns a generic 500 before exceptions reach the server, and finishes a partially started response. Middleware behavior is covered by a negative test. Live Uvicorn logging was not separately exercised. |
 | SQLite fallback could be used accidentally | Removed Alembic's default SQLite URL. Alembic now requires `DATABASE_URL`, treats an unset environment as production, and permits SQLite only for explicit development/test. Engine factory requires an explicit environment and rejects blank URLs and non-local SQLite. |
-| PostgreSQL DBAPI driver was unspecified | Recommended synchronous Psycopg 3 with `postgresql+psycopg://`; no driver installed and no PostgreSQL connection attempted. |
+| PostgreSQL DBAPI driver was unspecified | Added Psycopg 3.3.10 binary extra as an unapproved local dialect-smoke candidate and documented `postgresql+psycopg://`; no driver installed and no PostgreSQL connection attempted. PyPI artifacts had no provenance. |
 | Dependency pins and Vite 8.4.2 comparison were stale | Updated Vite candidate to 8.4.2 and refreshed the dependency approval request with current release, provenance, compatibility and advisory findings. No dependency was installed or upgraded. |
-| Dependency-aware tests/build were not prepared | Added a separate manually dispatched workflow whose job is skipped unless its required founder-approval input is true. Workflow was not run. Existing PR CI remains syntax-only. |
+| Dependency-aware tests/build lacked locks and Python audit | Revised the manual workflow to require committed hashed Python locks and `package-lock.json`, use `pip install --require-hashes`/`npm ci`, run `pip-audit`/`npm audit`, and target a GitHub Environment that must have required reviewers configured. Workflow was not run. Existing PR CI remains syntax-only. |
 | TypeScript config excluded Vite config | Added `vite.config.ts` to `tsconfig.json`; TypeScript compilation remains unverified because packages were not installed. |
 | Report and project docs described PR #3 as open | Updated status to record the verified merge and separate corrective review. The review confirms merge at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`. |
 
@@ -27,7 +27,7 @@
 | Corrective backend tests | PASS: 7 passed, 3 warnings | Ran `python -B -m pytest -p no:cacheprovider -s tests -q` from `backend/`. Added default environment, SQLite policy, and safe error/logging coverage. Warnings are Starlette multipart deprecation and HTTPX TestClient shortcut deprecation. |
 | Python syntax/compile | PASS | Ran `python -m compileall -q backend/app backend/migrations backend/tests`. |
 | Missing `DATABASE_URL` migration safeguard | PASS | Invoked Alembic `current` with both variables unset; it exited on the explicit `DATABASE_URL` error before creating a connection. |
-| Dependency-aware CI | Not run | Manual workflow is approval-gated; package installation remains unauthorized. |
+| Dependency-aware CI | Not run | Manual workflow requires committed lock files and a protected GitHub Environment; package installation remains unapproved. |
 | Frontend TypeScript/build | Not run | No frontend dependencies installed. |
 | Browser-to-API proxy | Not run | Frontend build/dev server not run. |
 | PostgreSQL driver/migration | Not run | No driver installation, external endpoint, or migration execution. |

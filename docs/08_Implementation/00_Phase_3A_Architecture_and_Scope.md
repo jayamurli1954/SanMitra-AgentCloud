@@ -18,7 +18,7 @@ Establish the smallest maintainable foundation for the independent CFO Agent pro
 | Data | SQLAlchemy declarative base and explicit engine factory; Alembic migration scaffold; no model, automatic connection, or migration execution |
 | Configuration | Environment-based development config; no secret values committed |
 | Errors/logging | Generic client error for unexpected failures; JSON log event with route template and exception class; ASGI middleware contains the exception; never log request bodies, raw paths, financial values, exception messages, tracebacks, or secrets |
-| CI | No-dependency Python syntax check; it is not a substitute for dependency-aware tests/build |
+| CI | Pull-request workflow remains no-install syntax only; dependency workflow requires committed hash-locked Python/Node dependencies and a GitHub Environment with required reviewers |
 | Tests | Local health endpoint/config smoke tests using dependencies already present in the workspace |
 | Dependencies | Exact proposed manifests only; no install performed. Vite candidate updated to 8.4.2 after upstream release review. Approval list is in `05_Dependency_Approval_Request.md` |
 | Product features | Authentication, workspace/tenant isolation, entitlements, ingestion, analysis, brief, reports, production operations all deferred |
