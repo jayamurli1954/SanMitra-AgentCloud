@@ -12,7 +12,7 @@ Use Founder-confirmed, Proposed, Verified in source, Repository-declared, Histor
 6. Independently review and validate in staging.
 7. Obtain founder acceptance before release.
 
-Phase 3A application foundation is authorized on `phase3a/application-foundation`. Keep the work within the approved 3A scope and submit a PR for independent review; do not merge. Phases 3B–3F and Phase 4 each require separate approval. Do not install proposed dependencies before presenting package, purpose, security implications, and install requirements for approval.
+Phase 3A and Phase 3B.0 are formally closed. **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI)** is currently authorized on `phase3b/postgresql-rls-foundation`; keep work within the approved 3B.1 scope and submit a draft PR for independent review without merging. Phases 3B.2–3B.6, 3C–3F, and 4 each require separate approval. Do not install proposed dependencies before presenting package, purpose, security implications, and install requirements for approval.
 
 ## Repository protection
 D:\sanmitra_unified-Next and D:\SSDV are read-only references. Existing local changes and untracked items are protected user work. Never reset, clean, stash, overwrite, stage, commit, switch branches, or push them for AgentCloud.

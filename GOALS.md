@@ -12,7 +12,7 @@ Build an independent, commercially subscribable CFO Agent for small and medium b
 - Security and tenant boundaries are part of the design from the beginning and require negative tests before any isolation claim.
 
 ## Current engineering goal
-Complete Phase 3A only: establish a small, maintainable application foundation and architecture decisions that support a future CFO Agent vertical slice without prematurely implementing the deferred product phases.
+Phase 3A is formally closed, and Phase 3B.0 (architecture and security design) is ratified and closed. **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI `postgres:16`)** is currently authorized; Phase 3B.2+ (authentication, frontend, CFO Agent logic, and later phases) remain gated on separate approval.
 
 ## Phase 3A completion conditions
 - Architecture and foundational engineering decisions are documented with approved/proposed/open status.
