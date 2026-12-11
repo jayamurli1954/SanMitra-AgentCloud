@@ -57,4 +57,4 @@ jobs:
           POSTGRES_TEST_APP_URL: postgresql+psycopg://agentcloud_app:ci_app_pw@127.0.0.1:5432/agentcloud_test
         run: |
           python -m alembic upgrade head
-          python -m pytest tests -q
+          python -m pytest tests -rs -q

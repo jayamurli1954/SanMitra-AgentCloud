@@ -1,7 +1,7 @@
 # Phase 3B.1 Implementation Report — PostgreSQL Schema, RLS, and Linux CI
 
-**Status:** **Draft PR Submitted — Pending Independent Review, Linux CI Verification, and Founder Acceptance**
-**Branch:** `phase3b/postgresql-rls-foundation`
+**Status:** **Security Corrections Implemented — Pending Independent Review, Local Windows PG Setup, and Founder Acceptance**
+**Branch:** `phase3b/postgresql-rls-foundation` (Draft PR #7)
 **Baseline `main` Commit:** `10d91857163dbfbe1a609f27fd3f096f3fcd3e7e` (Phase 3B.0 closed)
 **Date:** 11 December 2026
 
@@ -9,7 +9,9 @@
 
 ## 1. Implementation Summary
 
-Phase 3B.1 implements the PostgreSQL 16 database schema, Alembic migrations, least-privilege database roles, Row-Level Security (RLS) policies, hardened `SECURITY DEFINER` bootstrap functions, and Linux CI `postgres:16` integration/security test suite.
+Phase 3B.1 implements the PostgreSQL 16 database schema, Alembic migrations, least-privilege database roles (`agentcloud_migrator`, `agentcloud_app`, `agentcloud_security_definer`), membership-aware Row-Level Security (RLS) policies, hardened `SECURITY DEFINER` bootstrap functions, and Linux CI `postgres:16` integration/security test suite.
+
+**Migration Integrity Decision:** Because Draft PR #7 is unmerged (`main` contains no Phase 3B migrations), all `SR-01`–`SR-07` security corrections were incorporated directly into the unpublished `20261211_0002_rls_roles_and_bootstrap.py` revision rather than leaving known security weaknesses in migration history. Full `base → head → downgrade base → upgrade head` roundtrip is verified in Linux CI `postgres:16`.
 
 **Scope Boundary:** Zero Supabase Auth integration, zero login/registration endpoints or screens, zero payment gateways, zero CFO Agent financial calculations, zero new Python/npm packages, and zero modifications to `D:\sanmitra_unified-Next` or `D:\SSDV`.
 
@@ -20,54 +22,53 @@ Phase 3B.1 implements the PostgreSQL 16 database schema, Alembic migrations, lea
 | Revision | File | Summary |
 |---|---|---|
 | `20261211_0001` | `backend/migrations/versions/20261211_0001_core_platform_schema.py` | Creates `users`, `workspaces` (defaults: `IN`, `INR`, `Asia/Kolkata`, `en-IN`, `fy_start_month=4` — not hardcoded), `workspace_memberships`, `agent_catalogue`, `agent_entitlements` (`trial\|active\|expired\|suspended\|revoked` + `limits_json`), and `audit_events`; seeds `cfo_agent` only. |
-| `20261211_0002` | `backend/migrations/versions/20261211_0002_rls_roles_and_bootstrap.py` | Revokes schema `CREATE`/`TRUNCATE`; grants least-privilege table access to `agentcloud_app`; enables + forces RLS on `users`, `workspaces`, `workspace_memberships`, `agent_entitlements`, `audit_events`; creates default-deny policies; creates hardened `SECURITY DEFINER` `upsert_identity_user()` and `create_workspace_with_owner()`. |
-
-SQLAlchemy models are defined in `backend/app/db/models.py` and transaction-local context helper `set_transaction_tenant_context()` in `backend/app/db/context.py`.
+| `20261211_0002` | `backend/migrations/versions/20261211_0002_rls_roles_and_bootstrap.py` | Revokes schema `CREATE`/`TRUNCATE`; enforces column-level `users` updates (`SR-01`), `SELECT`-only `workspace_memberships` (`SR-03`), `is_active_workspace_member()` membership/lifecycle enforcement (`SR-02`, `SR-05`), actor-bound `audit_events` (`SR-06`), and `agentcloud_security_definer`-owned functions with `search_path = pg_catalog, public, pg_temp` (`SR-04`). |
 
 ---
 
-## 3. Database Role & Privilege Matrix
+## 3. Database Role & Effective Privilege Matrix
 
-| Role | Attributes | Table Privileges | Purpose |
+| Role | Attributes | Effective Table / Function Privileges | Purpose |
 |---|---|---|---|
-| `agentcloud_migrator` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS` | Owner of all 6 tables and 2 `SECURITY DEFINER` functions | Runs Alembic migrations only (`MIGRATION_DATABASE_URL`) |
-| `agentcloud_app` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **non-owner** | `agent_catalogue`: `SELECT`<br>`users`: `SELECT, UPDATE` (RLS)<br>`workspaces`: `SELECT, UPDATE` (RLS)<br>`workspace_memberships`: `SELECT, INSERT, UPDATE, DELETE` (RLS)<br>`agent_entitlements`: `SELECT` (RLS)<br>`audit_events`: `SELECT, INSERT` (RLS; no `UPDATE`/`DELETE`/`TRUNCATE`) | FastAPI runtime & integration test role (`DATABASE_URL`) |
+| `agentcloud_migrator` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS` | Owner of all 6 tables; member of `agentcloud_security_definer` (`INHERIT FALSE, SET TRUE`) for ownership transfer only | Runs Alembic migrations only (`MIGRATION_DATABASE_URL`) |
+| `agentcloud_security_definer` | `NOLOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `users`: `SELECT, INSERT, UPDATE`; `workspaces`: `SELECT, INSERT`; `workspace_memberships`: `SELECT, INSERT`; `audit_events`: `INSERT` | Least-privilege owner of `is_active_workspace_member()`, `upsert_identity_user()`, `create_workspace_with_owner()` |
+| `agentcloud_app` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `agent_catalogue`: `SELECT`<br>`users`: `SELECT`, `UPDATE (full_name, updated_at)`<br>`workspaces`: `SELECT`, `UPDATE (name, fy_start_month, timezone, locale, updated_at)`<br>`workspace_memberships`: `SELECT` only<br>`agent_entitlements`: `SELECT` only<br>`audit_events`: `SELECT, INSERT` (user-scoped only; no `UPDATE`/`DELETE`/`TRUNCATE`) | FastAPI runtime & integration test role (`DATABASE_URL`) |
 
 ---
 
-## 4. RLS Policy & Safeguard Inventory (`IS-01`, `IS-02`, `IS-04`)
+## 4. SECURITY DEFINER Function & RLS Inventory
 
-- **Default-Deny:** All policies evaluate `NULLIF(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid` (or `app.current_user_id`), returning 0 rows when unset.
-- **`FORCE ROW LEVEL SECURITY`:** Enabled on all 5 tenant/user/audit tables.
-- **`IS-01` (`SECURITY DEFINER` hardening):** `upsert_identity_user()` and `create_workspace_with_owner()` are owned by `agentcloud_migrator`, set `search_path = pg_catalog, public`, schema-qualify all table references, revoke `PUBLIC` execute, and grant `EXECUTE` only to `agentcloud_app`.
-- **`IS-02` (Runtime role restriction):** `agentcloud_app` cannot `CREATE`, `ALTER`, `TRUNCATE`, `SET ROLE`, or `UPDATE`/`DELETE` `audit_events`, nor `INSERT` into `agent_entitlements`.
-- **`IS-04` (Server-derived bootstrap context):** `create_workspace_with_owner()` reads `app.current_user_id` from transaction-local PostgreSQL context (never a client-supplied user ID) and verifies `status = 'active'` and `email_verified = true`.
+- `public.is_active_workspace_member(uuid)` — `STABLE`, `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Verifies active, email-verified user + active membership + active workspace + matching `app.current_user_id` and `app.current_workspace_id`.
+- `public.upsert_identity_user(...)` — `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Never reactivates `suspended`/`deleted` users (`SR-07`). **Phase 3B.2 Gate:** Must be called exclusively by the verified `AuthProvider` service after cryptographic JWT validation.
+- `public.create_workspace_with_owner(...)` — `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Derives actor strictly from `app.current_user_id` (`IS-04`), creates workspace + `'owner'` membership + sanitized `audit_events` atomically.
+- **Trust Boundary Note:** Transaction-local GUC context (`app.current_user_id`, `app.current_workspace_id`) is trusted server-side context set by FastAPI after authentication; PostgreSQL does not independently cryptographically authenticate the GUC values.
 - **Audit Note:** `audit_events` is append-only via PostgreSQL privilege restriction (`REVOKE UPDATE, DELETE, TRUNCATE`), **not** cryptographically tamper-proof against a DBA/superuser.
 
 ---
 
-## 5. Local PostgreSQL 16 Setup Instructions
+## 5. Local Windows PostgreSQL 16 Setup Instructions
 
-Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (`C:\Program Files\PostgreSQL\16\bin\psql.exe`). During Phase 3B.1 execution, local `psql -U postgres -w` failed with `fe_sendauth: no password supplied`; per governance, existing passwords were not guessed or reset.
+Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (`C:\Program Files\PostgreSQL\16\bin\psql.exe`). `backend/scripts/init_postgres_roles.sql` operates **only** on `agentcloud_migrator`, `agentcloud_app`, `agentcloud_security_definer`, `agentcloud_dev`, and `agentcloud_test` (never touches existing SanMitra databases, `pg_hba.conf`, or the `postgres` password).
 
-To provision the isolated local `agentcloud_dev` and `agentcloud_test` databases and roles on Windows, run once with your `postgres` administrator password:
+Run interactively in Windows Command Prompt (`cmd.exe`) with your existing `postgres` password:
 
-```powershell
-& "C:\Program Files\PostgreSQL\16\bin\psql.exe" -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 `
-  -v migrator_password="<LOCAL_MIGRATOR_PASSWORD>" `
-  -v app_password="<LOCAL_APP_PASSWORD>" `
-  -f backend/scripts/init_postgres_roles.sql
+```cmd
+cd /d D:\SanMitra-AgentCloud
+"C:\Program Files\PostgreSQL\16\bin\psql.exe" -h localhost -p 5432 -U postgres -d postgres -W -v ON_ERROR_STOP=1 -v migrator_password="<LOCAL_MIGRATOR_PASSWORD>" -v app_password="<LOCAL_APP_PASSWORD>" -f backend\scripts\init_postgres_roles.sql
 ```
 
 ---
 
-## 6. Verification & Acceptance Checklist
+## 6. Test Warning Investigation & Acceptance Checklist
+
+- **`StarletteDeprecationWarning` (`fastapi/testclient.py:1`):** Caused by Starlette 1.10.0 warning when `httpx` (`0.29.0`, the Phase 3A approved pin) is used instead of `httpx2`. Affects `TestClient` in `test_foundation.py` only; does **not** affect runtime FastAPI/Uvicorn or PostgreSQL security behavior. Retained to preserve Phase 3A approved package locks.
+- **CI Skip Prevention:** `test_postgres_rls.py` raises `RuntimeError` if `CI=true` and `POSTGRES_TEST_MIGRATOR_URL` / `POSTGRES_TEST_APP_URL` are unset, ensuring Linux CI can never silently skip PostgreSQL security tests.
 
 | Check | Status | Notes |
 |---|---|---|
-| Python syntax (`compileall`) | **Passed** | Local Windows check |
-| Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Local Windows check (1 test-client `StarletteDeprecationWarning`) |
-| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Local Windows check (isolated synthetic PoC evidence only) |
-| Local Windows PostgreSQL 16 RLS tests | **Skipped locally** | Awaits founder execution of `init_postgres_roles.sql` with local `postgres` password |
-| Linux CI `postgres:16` integration & RLS suite | **Run on PR** | Executes all 10 PostgreSQL + RLS + Alembic roundtrip tests as `agentcloud_app` |
-| Phase 3B.2 (Supabase Auth, JWT, sessions, `IS-03`) | **Pending** | Not started; `IS-03` (JWT validity window/revocation after logout) carried to 3B.2 |
+| Python syntax (`compileall`) | **Passed** | Windows & Linux CI |
+| Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Windows & Linux CI |
+| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (isolated synthetic PoC evidence) |
+| Linux CI `postgres:16` (`SR-01`–`SR-07` + roundtrip) | **Run on PR #7** | Executed as `agentcloud_app` against real PostgreSQL 16 |
+| Local Windows PostgreSQL 16 tests | **Pending Founder Setup** | Awaits interactive execution of `init_postgres_roles.sql` |
+| Phase 3B.2 (Supabase Auth, JWT, `IS-03`, `SR-07` caller enforcement) | **Pending** | Not started |
