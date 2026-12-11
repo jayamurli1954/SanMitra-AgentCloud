@@ -17,6 +17,9 @@ def upgrade() -> None:
     # Restrict schema creation and table privileges for PUBLIC and runtime roles.
     op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
     op.execute("GRANT USAGE ON SCHEMA public TO agentcloud_app, agentcloud_security_definer")
+    # Temporarily grant CREATE on public to agentcloud_security_definer only for ALTER FUNCTION OWNER TO,
+    # then revoke it immediately after ownership transfer.
+    op.execute("GRANT CREATE ON SCHEMA public TO agentcloud_security_definer")
     op.execute(
         "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, agentcloud_app, agentcloud_security_definer"
     )
@@ -434,6 +437,7 @@ def upgrade() -> None:
     op.execute(
         "GRANT EXECUTE ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) TO agentcloud_app"
     )
+    op.execute("REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer")
 
 
 def downgrade() -> None:
