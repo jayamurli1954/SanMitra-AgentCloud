@@ -18,3 +18,44 @@ jobs:
           python-version: "3.11"
       - name: Compile backend without installing packages
         run: python -m compileall -q backend/app backend/migrations backend/tests
+
+  postgres-rls-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_admin_pw
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Install locked backend dependencies
+        run: python -m pip install --require-hashes -r backend/requirements-dev.lock
+      - name: Provision PostgreSQL roles and test database
+        env:
+          PGPASSWORD: ci_postgres_admin_pw
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v migrator_password=ci_migrator_pw -v app_password=ci_app_pw -v auth_sync_password=ci_auth_sync_pw -f backend/scripts/init_postgres_roles.sql
+      - name: Run Alembic migrations and PostgreSQL RLS integration tests
+        working-directory: backend
+        env:
+          AGENTCLOUD_ENV: test
+          DATABASE_URL: postgresql+psycopg://agentcloud_migrator:ci_migrator_pw@127.0.0.1:5432/agentcloud_test
+          POSTGRES_TEST_MIGRATOR_URL: postgresql+psycopg://agentcloud_migrator:ci_migrator_pw@127.0.0.1:5432/agentcloud_test
+          POSTGRES_TEST_APP_URL: postgresql+psycopg://agentcloud_app:ci_app_pw@127.0.0.1:5432/agentcloud_test
+          POSTGRES_TEST_AUTH_SYNC_URL: postgresql+psycopg://agentcloud_auth_sync:ci_auth_sync_pw@127.0.0.1:5432/agentcloud_test
+        run: |
+          python -m alembic upgrade head
+          python -m pytest tests -rs -q
