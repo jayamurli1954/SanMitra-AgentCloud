@@ -70,7 +70,7 @@ The approved direct versions resolved exactly as approved: FastAPI 0.165.2, SQLA
 
 ### Backend, Phase 2 regression, and driver checks
 
-- `python -B -m pytest -s -q -p no:cacheprovider` from `backend/`: **8 passed, 1 warning**. The warning is Starlette's deprecation of its HTTPX TestClient integration in favor of `httpx2`; the approved package set was not changed.
+- `python -B -m pytest -s -q -p no:cacheprovider` from `backend/` (earlier baseline at `86d8bf5` before consolidation tests): **8 passed, 1 warning**. See the Consolidated Final Verification section below for the latest **11 passed** result. The warning is Starlette's deprecation of its HTTPX TestClient integration in favor of `httpx2`; the approved package set was not changed.
 - `python -B -m pip check`: no broken requirements.
 - Alembic `current` with blank `DATABASE_URL`: failed with the intended explicit configuration error before creating a connection.
 - Existing synthetic Phase 2 tests with already-installed global `openpyxl` 3.1.5 and pytest 9.1.1: **21 passed**. No Phase 2 package was installed or changed.
@@ -93,7 +93,7 @@ The prior Foundation checks passed at starting commit `00e81f2a23ca48a7cea68bdfc
 |---|---|---|
 | Corrective application factory, DB safeguards, safe errors | Pass | Independent PR review |
 | Backend lock install and package consistency | Pass | None locally |
-| Backend suite and Phase 2 synthetic regression | Pass: 8/8 and 21/21 | None locally; Phase 2 remains PoC-only evidence |
+| Backend suite and Phase 2 synthetic regression | Pass (baseline `86d8bf5`): 8/8 and 21/21 | Superseded by 11/11 in Consolidated Final Verification; Phase 2 remains PoC-only evidence |
 | Python and npm vulnerability scans | Pass: no known findings | Review any future findings |
 | Registry signatures and available npm attestations | Pass: 25 signatures, 14 attestations | Python provenance is not universal |
 | Frontend TypeScript and production build | Pass | None locally |
@@ -167,5 +167,13 @@ Because this is a **private GitHub Free** repository, GitHub Environment **requi
 | Safe error & sanitized logging | Pass | Unit tests + live loopback Uvicorn verified |
 | Approved dependency locks & vulnerability scans | Pass | 0 `pip-audit` / `npm audit` findings |
 | Phase 2 correction gates & governance updated | Pass | `06_Phase_2_Correction_Register.md`, `01_Engineering_Governance.md` |
-| Protected GitHub Environment (`required_reviewers`) | **Blocked (Plan Limit)** | Unavailable on private GitHub Free repo; workflow not dispatched |
-| Independent review & Founder acceptance | **Pending** | PR #4 remains draft and unmerged |
+| Protected GitHub Environment (`required_reviewers`) | **Exception Approved (Dev-Only)** | Unavailable on private GitHub Free repo; founder accepted temporary procedural exception |
+| Authorised Linux dependency workflow run | **Pending Founder Dispatch** | Founder to manually dispatch `foundation-dependency-checks.yml` on `phase3a/foundation-corrections` |
+| Independent review & Founder acceptance | **Pending** | Keep PR #4 draft and unmerged until Linux CI passes and Founder merges |
+
+### Phase 3A Final Closure Gate — Founder Governance Decision
+
+- **GitHub plan & visibility:** Repository remains private on GitHub Free (no upgrade purchased).
+- **Temporary development-only governance exception:** Founder accepted the absence of platform-enforced `required_reviewers` and branch protection for development only (no production deployment, no customer data, no production secrets). Procedural compensating controls (PR workflow, independent review, founder-only merge, and `dependency-installation` branch policy verified via `gh api` as restricted to `phase3a/foundation-corrections`) apply, and platform-enforced protections must be reassessed before production deployment.
+- **CI alignment:** `.github/workflows/foundation-dependency-checks.yml` now aligns Python lock audits with local verification (`python -m pip_audit -r ... --no-deps --disable-pip`), uses reviewed locks, `--require-hashes`, `npm ci --ignore-scripts`, `permissions: contents: read`, and pinned GitHub Actions SHAs.
+- **Mandatory future acceptance requirements:** Production access-log policy (ensuring no sensitive identifiers appear in URLs/access logs) and actual PostgreSQL integration testing (beyond driver/dialect construction) are recorded as mandatory future gates alongside all Phase 2 correction gates in `docs/08_Implementation/06_Phase_2_Correction_Register.md`.
