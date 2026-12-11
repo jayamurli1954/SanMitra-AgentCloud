@@ -1,12 +1,14 @@
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
+from app.auth.dependencies import build_auth_provider
 from app.core.config import get_settings, validate_auth_settings
 
 logger = logging.getLogger("agentcloud")
@@ -61,7 +63,23 @@ class SafeErrorMiddleware:
 def create_app() -> FastAPI:
     settings = get_settings()
     validate_auth_settings(settings)
-    application = FastAPI(title=settings.app_name, version="0.1.0")
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        application.state.auth_provider_settings = settings
+        if settings.auth_provider == "local_test" or settings.auth_issuer:
+            application.state.auth_provider = build_auth_provider(settings)
+        else:
+            application.state.auth_provider = None
+        try:
+            yield
+        finally:
+            provider = getattr(application.state, "auth_provider", None)
+            if provider is not None:
+                await provider.aclose()
+                application.state.auth_provider = None
+
+    application = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
     application.add_middleware(SafeErrorMiddleware)
     application.include_router(health_router, prefix="/api")
     return application

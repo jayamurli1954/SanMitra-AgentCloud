@@ -14,6 +14,7 @@ class Settings:
     auth_issuer: str | None = None
     auth_audience: str = "authenticated"
     auth_jwks_url: str | None = None
+    auth_supabase_publishable_key: str | None = None
     auth_allowed_algorithms: tuple[str, ...] = ("ES256", "RS256", "EdDSA")
     auth_jwks_cache_ttl_seconds: int = 300
     auth_jwks_refresh_cooldown_seconds: int = 10
@@ -51,6 +52,7 @@ def get_settings() -> Settings:
         auth_issuer=os.getenv("AUTH_ISSUER") or None,
         auth_audience=os.getenv("AUTH_AUDIENCE", "authenticated"),
         auth_jwks_url=os.getenv("AUTH_JWKS_URL") or None,
+        auth_supabase_publishable_key=os.getenv("AUTH_SUPABASE_PUBLISHABLE_KEY") or None,
         auth_allowed_algorithms=algs,
         auth_jwks_cache_ttl_seconds=int(os.getenv("AUTH_JWKS_CACHE_TTL_SECONDS", "300")),
         auth_jwks_refresh_cooldown_seconds=int(

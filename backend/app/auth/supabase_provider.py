@@ -1,5 +1,7 @@
+import asyncio
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx2
 
@@ -37,6 +39,7 @@ class SupabaseAuthProvider:
         issuer: str,
         audience: str = "authenticated",
         jwks_url: str | None = None,
+        publishable_key: str | None = None,
         allowed_algorithms: tuple[str, ...] = ("ES256", "RS256", "EdDSA"),
         cache_ttl_seconds: int = 300,
         refresh_cooldown_seconds: int = 10,
@@ -47,10 +50,20 @@ class SupabaseAuthProvider:
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         self.issuer = validate_https_endpoint(issuer, label="AUTH_ISSUER").rstrip("/")
-        resolved_jwks = jwks_url or f"{self.issuer}/.well-known/jwks.json"
+        resolved_jwks = validate_https_endpoint(
+            jwks_url or f"{self.issuer}/.well-known/jwks.json",
+            label="AUTH_JWKS_URL",
+        )
+        issuer_origin = (urlparse(self.issuer).scheme, urlparse(self.issuer).netloc)
+        jwks_origin = (urlparse(resolved_jwks).scheme, urlparse(resolved_jwks).netloc)
+        if jwks_origin != issuer_origin:
+            raise AuthConfigurationError("AUTH_JWKS_URL origin must match AUTH_ISSUER origin")
+
+        self.publishable_key = publishable_key.strip() if publishable_key else None
         self.timeout_seconds = timeout_seconds
         self.max_bytes = max_bytes
         self._transport = transport
+        self._client: httpx2.AsyncClient | None = None
 
         self._jwks_client = Httpx2JWKSClient(
             resolved_jwks,
@@ -70,34 +83,57 @@ class SupabaseAuthProvider:
             max_ttl_seconds=max_ttl_seconds,
         )
 
+    def _get_client(self) -> httpx2.AsyncClient:
+        if self._client is None:
+            timeout = httpx2.Timeout(self.timeout_seconds, connect=self.timeout_seconds)
+            client_kwargs: dict[str, Any] = {
+                "timeout": timeout,
+                "follow_redirects": False,
+                "verify": True,
+                "trust_env": False,
+            }
+            if self._transport is not None:
+                client_kwargs["transport"] = self._transport
+            self._client = httpx2.AsyncClient(**client_kwargs)
+        return self._client
+
+    def _build_supabase_headers(self, access_token: str) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+        }
+        if self.publishable_key:
+            headers["apikey"] = self.publishable_key
+        return headers
+
+    async def aclose(self) -> None:
+        await self._jwks_client.aclose()
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
     async def verify_access_token(self, token: str) -> VerifiedClaims:
         return await self._verifier.verify(token)
 
-    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState:
+    async def fetch_verified_user_state(
+        self,
+        access_token: str,
+        *,
+        expected_subject: str | None = None,
+    ) -> VerifiedUserState:
         """Query Supabase /auth/v1/user for authoritative email_confirmed_at."""
         if not access_token or not access_token.strip():
             raise InvalidTokenError("Missing access token")
 
-        timeout = httpx2.Timeout(self.timeout_seconds, connect=self.timeout_seconds)
-        client_kwargs: dict[str, Any] = {
-            "timeout": timeout,
-            "follow_redirects": False,
-            "verify": True,
-            "trust_env": False,
-        }
-        if self._transport is not None:
-            client_kwargs["transport"] = self._transport
-
+        client = self._get_client()
         url = f"{self.issuer}/user"
         try:
-            async with httpx2.AsyncClient(**client_kwargs) as client:
+            async with asyncio.timeout(self.timeout_seconds):
                 async with client.stream(
                     "GET",
                     url,
-                    headers={
-                        "Authorization": f"Bearer {access_token}",
-                        "Accept": "application/json",
-                    },
+                    headers=self._build_supabase_headers(access_token),
                 ) as response:
                     if response.status_code in (401, 403):
                         raise InvalidTokenError("Provider rejected access token")
@@ -112,7 +148,7 @@ class SupabaseAuthProvider:
                     )
         except (InvalidTokenError, AuthProviderUnavailableError):
             raise
-        except httpx2.HTTPError as exc:
+        except (httpx2.HTTPError, TimeoutError) as exc:
             raise AuthProviderUnavailableError("Provider user endpoint unreachable") from exc
 
         subject = payload.get("id")
@@ -121,6 +157,8 @@ class SupabaseAuthProvider:
             raise AuthProviderUnavailableError("Provider user payload missing id")
         if not isinstance(email, str) or not email.strip():
             raise AuthProviderUnavailableError("Provider user payload missing email")
+        if expected_subject is not None and subject.strip() != expected_subject:
+            raise InvalidTokenError("Provider user subject mismatch")
 
         confirmed_at = _parse_iso_datetime(payload.get("email_confirmed_at")) or _parse_iso_datetime(
             payload.get("confirmed_at")
@@ -151,24 +189,15 @@ class SupabaseAuthProvider:
         if not access_token or not access_token.strip():
             return False
 
-        timeout = httpx2.Timeout(self.timeout_seconds, connect=self.timeout_seconds)
-        client_kwargs: dict[str, Any] = {
-            "timeout": timeout,
-            "follow_redirects": False,
-            "verify": True,
-            "trust_env": False,
-        }
-        if self._transport is not None:
-            client_kwargs["transport"] = self._transport
-
+        client = self._get_client()
         url = f"{self.issuer}/logout"
         try:
-            async with httpx2.AsyncClient(**client_kwargs) as client:
+            async with asyncio.timeout(self.timeout_seconds):
                 response = await client.post(
                     url,
                     params={"scope": scope},
-                    headers={"Authorization": f"Bearer {access_token}"},
+                    headers=self._build_supabase_headers(access_token),
                 )
             return response.status_code in (200, 204)
-        except httpx2.HTTPError:
+        except (httpx2.HTTPError, TimeoutError):
             return False

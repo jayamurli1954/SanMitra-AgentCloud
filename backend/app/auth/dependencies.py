@@ -1,4 +1,4 @@
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.auth.local_test_provider import LocalTestAuthProvider
 from app.auth.provider import (
@@ -12,8 +12,8 @@ from app.auth.supabase_provider import SupabaseAuthProvider
 from app.core.config import Settings, get_settings, validate_auth_settings
 
 
-def get_auth_provider(settings: Settings = Depends(get_settings)) -> AuthProvider:
-    """Build the configured AuthProvider after enforcing environment isolation."""
+def build_auth_provider(settings: Settings) -> AuthProvider:
+    """Construct a validated AuthProvider instance for the given Settings."""
     try:
         validate_auth_settings(settings)
     except ValueError as exc:
@@ -33,6 +33,7 @@ def get_auth_provider(settings: Settings = Depends(get_settings)) -> AuthProvide
         issuer=settings.auth_issuer,
         audience=settings.auth_audience,
         jwks_url=settings.auth_jwks_url,
+        publishable_key=settings.auth_supabase_publishable_key,
         allowed_algorithms=settings.auth_allowed_algorithms,
         cache_ttl_seconds=settings.auth_jwks_cache_ttl_seconds,
         refresh_cooldown_seconds=settings.auth_jwks_refresh_cooldown_seconds,
@@ -41,6 +42,26 @@ def get_auth_provider(settings: Settings = Depends(get_settings)) -> AuthProvide
         timeout_seconds=settings.auth_http_timeout_seconds,
         max_bytes=settings.auth_jwks_max_bytes,
     )
+
+
+def get_auth_provider(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> AuthProvider:
+    """
+    Return the application-scoped AuthProvider stored on app.state.
+    Rebuilds only if no provider exists yet or if Settings changed.
+    """
+    cached_provider: AuthProvider | None = getattr(request.app.state, "auth_provider", None)
+    cached_settings: Settings | None = getattr(request.app.state, "auth_provider_settings", None)
+
+    if cached_provider is not None and cached_settings == settings:
+        return cached_provider
+
+    provider = build_auth_provider(settings)
+    request.app.state.auth_provider = provider
+    request.app.state.auth_provider_settings = settings
+    return provider
 
 
 def get_bearer_token(authorization: str | None = Header(default=None)) -> str:

@@ -96,3 +96,32 @@ def test_no_auth_routes_mounted_and_no_secret_logs(caplog) -> None:
     assert resp_missing.status_code == 401
     assert resp_bad.status_code == 401
     assert secret_bad_token not in caplog.text
+
+
+def test_app_lifespan_scopes_and_isolates_auth_provider(monkeypatch) -> None:
+    monkeypatch.setenv("AGENTCLOUD_ENV", "test")
+    monkeypatch.setenv("AUTH_PROVIDER", "local_test")
+
+    app_a = create_app()
+    app_b = create_app()
+
+    @app_a.get("/_test/claims")
+    async def claims_a(claims: VerifiedClaims = Depends(get_verified_claims)) -> dict:
+        return {"sub": claims.subject}
+
+    @app_b.get("/_test/claims")
+    async def claims_b(claims: VerifiedClaims = Depends(get_verified_claims)) -> dict:
+        return {"sub": claims.subject}
+
+    with TestClient(app_a) as client_a, TestClient(app_b) as client_b:
+        provider_a = app_a.state.auth_provider
+        provider_b = app_b.state.auth_provider
+        assert provider_a is not None
+        assert provider_b is not None
+        assert provider_a is not provider_b
+
+        tok_a = provider_a.mint_test_token()
+        assert client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+        assert client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+        # Token from app_a's ephemeral LocalTestAuthProvider is rejected by app_b's isolated provider.
+        assert client_b.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 401

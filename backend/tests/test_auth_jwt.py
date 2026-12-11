@@ -193,15 +193,54 @@ def test_rejects_malformed_oversized_future_iat_excess_ttl_and_header_urls() -> 
         with pytest.raises(InvalidTokenError):
             await verifier.verify(excess_ttl)
 
-        for forbidden_header in ("jku", "x5u", "jwk"):
+        for forbidden_header in ("jku", "x5u", "jwk", "crit"):
             tok = jwt.encode(
                 _base_payload(),
                 priv,
                 algorithm="ES256",
-                headers={"kid": "k1", forbidden_header: "https://attacker.example/jwks.json"},
+                headers={"kid": "k1", forbidden_header: ["exp"] if forbidden_header == "crit" else "https://attacker.example/jwks.json"},
             )
             with pytest.raises(InvalidTokenError):
                 await verifier.verify(tok)
+
+        no_kid_tok = jwt.encode(_base_payload(), priv, algorithm="ES256")
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(no_kid_tok)
+
+        # 610s lifetime rejected even with 30s clock skew (IR-06)
+        over_600_tok = jwt.encode(_base_payload(ttl_sec=610), priv, algorithm="ES256", headers={"kid": "k1"})
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(over_600_tok)
+
+    asyncio.run(_run())
+
+
+def test_rejects_non_uuid_and_invalid_timestamp_claims() -> None:
+    async def _run() -> None:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        jwk = {**json.loads(jwt.algorithms.ECAlgorithm.to_jwk(priv.public_key())), "kid": "k1", "use": "sig"}
+        verifier = _build_verifier_with_jwk(jwk)
+
+        bad_sub = jwt.encode({**_base_payload(), "sub": "not-a-uuid"}, priv, algorithm="ES256", headers={"kid": "k1"})
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(bad_sub)
+
+        bad_sid = jwt.encode({**_base_payload(), "session_id": "not-a-uuid"}, priv, algorithm="ES256", headers={"kid": "k1"})
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(bad_sid)
+
+        # Boolean or out-of-range iat/nbf/exp rejected cleanly
+        bool_nbf = jwt.encode({**_base_payload(), "nbf": True}, priv, algorithm="ES256", headers={"kid": "k1"})
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(bool_nbf)
+
+        huge_nbf = jwt.encode({**_base_payload(), "nbf": 1e20}, priv, algorithm="ES256", headers={"kid": "k1"})
+        with pytest.raises(InvalidTokenError):
+            await verifier.verify(huge_nbf)
+
+        # Non-finite iat rejected via direct _extract_verified_claims boundary
+        with pytest.raises(InvalidTokenError):
+            verifier._extract_verified_claims({**_base_payload(), "iat": float("nan")}, algorithm="ES256")
 
     asyncio.run(_run())
 

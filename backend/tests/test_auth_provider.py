@@ -186,9 +186,166 @@ def test_supabase_provider_user_state_and_logout() -> None:
         claims = await provider.verify_access_token(tok)
         assert claims.provider == "supabase"
 
-        user_state = await provider.fetch_verified_user_state(tok)
+        user_state = await provider.fetch_verified_user_state(
+            tok,
+            expected_subject="11111111-1111-1111-1111-111111111111",
+        )
         assert user_state.email_confirmed is True
         assert user_state.email == "user@example.com"
         assert await provider.revoke_provider_session(tok, scope="global") is True
+
+    asyncio.run(_run())
+
+
+def test_jwks_outage_backoff_and_no_expired_key_fallback() -> None:
+    async def _run() -> None:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        jwk = _make_jwk(priv, "kid-1")
+        calls = 0
+        fail_now = False
+        clock_now = 1000.0
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            nonlocal calls
+            calls += 1
+            if fail_now:
+                return httpx2.Response(503)
+            return httpx2.Response(200, json={"keys": [jwk]})
+
+        client = Httpx2JWKSClient(
+            JWKS_URL,
+            cache_ttl_seconds=60,
+            refresh_cooldown_seconds=15,
+            transport=httpx2.MockTransport(handler),
+            clock=lambda: clock_now,
+        )
+
+        # Warm cache
+        assert await client.get_signing_key(kid="kid-1", alg="ES256") is not None
+        assert calls == 1
+
+        # Expire cache and trigger outage
+        clock_now += 70.0
+        fail_now = True
+        with pytest.raises(AuthProviderUnavailableError):
+            await client.get_signing_key(kid="kid-1", alg="ES256")
+        assert calls == 2
+
+        # Sequential & concurrent requests within backoff window do NOT hit network or use expired key
+        with pytest.raises(AuthProviderUnavailableError):
+            await client.get_signing_key(kid="kid-1", alg="ES256")
+        results = await asyncio.gather(
+            *[client.get_signing_key(kid="kid-1", alg="ES256") for _ in range(5)],
+            return_exceptions=True,
+        )
+        assert all(isinstance(r, AuthProviderUnavailableError) for r in results)
+        assert calls == 2
+
+    asyncio.run(_run())
+
+
+def test_jwks_rejects_duplicate_private_weak_and_wrong_curve_keys() -> None:
+    async def _run() -> None:
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        priv = ec.generate_private_key(ec.SECP256R1())
+        jwk = _make_jwk(priv, "dup-kid")
+
+        dup_client = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, json={"keys": [jwk, jwk]})),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await dup_client.get_signing_key(kid="dup-kid", alg="ES256")
+
+        priv_leak = {**jwk, "d": "secret-private-scalar"}
+        leak_client = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, json={"keys": [priv_leak]})),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await leak_client.get_signing_key(kid="dup-kid", alg="ES256")
+
+        p384_priv = ec.generate_private_key(ec.SECP384R1())
+        p384_jwk = {**json.loads(jwt.algorithms.ECAlgorithm.to_jwk(p384_priv.public_key())), "kid": "p384", "use": "sig"}
+        p384_client = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, json={"keys": [p384_jwk]})),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await p384_client.get_signing_key(kid="p384", alg="ES256")
+
+        weak_rsa = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+        weak_jwk = {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(weak_rsa.public_key())), "kid": "weak-rsa", "use": "sig"}
+        rsa_client = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, json={"keys": [weak_jwk]})),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await rsa_client.get_signing_key(kid="weak-rsa", alg="RS256")
+
+    asyncio.run(_run())
+
+
+def test_http_transport_rejects_compressed_bad_length_slow_stream_and_origin_mismatch() -> None:
+    async def _run() -> None:
+        compressed = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(200, headers={"Content-Encoding": "gzip"}, content=b"{}")
+            ),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await compressed.get_signing_key(kid="k1", alg="ES256")
+
+        bad_len = Httpx2JWKSClient(
+            JWKS_URL,
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(200, headers={"Content-Length": "abc"}, content=b"{}")
+            ),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await bad_len.get_signing_key(kid="k1", alg="ES256")
+
+        class _SlowStream(httpx2.AsyncByteStream):
+            async def __aiter__(self):
+                await asyncio.sleep(0.2)
+                yield b'{"keys": []}'
+
+        slow_client = Httpx2JWKSClient(
+            JWKS_URL,
+            timeout_seconds=0.05,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, stream=_SlowStream())),
+        )
+        with pytest.raises(AuthProviderUnavailableError):
+            await slow_client.get_signing_key(kid="k1", alg="ES256")
+
+        with pytest.raises(AuthConfigurationError):
+            SupabaseAuthProvider(issuer=ISSUER, jwks_url="https://evil.example/.well-known/jwks.json")
+
+        # Subject mismatch and apikey header check
+        priv = ec.generate_private_key(ec.SECP256R1())
+        jwk = _make_jwk(priv, "k1")
+        seen_headers: dict[str, str] = {}
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen_headers.update(dict(request.headers))
+            if request.url.path.endswith("/user"):
+                return httpx2.Response(200, json={"id": "99999999-9999-9999-9999-999999999999", "email": "a@b.com"})
+            return httpx2.Response(200, json={"keys": [jwk]})
+
+        provider = SupabaseAuthProvider(
+            issuer=ISSUER,
+            publishable_key="sb-pub-key",
+            transport=httpx2.MockTransport(handler),
+        )
+        tok = _make_token(priv, "k1")
+        with pytest.raises(InvalidTokenError):
+            await provider.fetch_verified_user_state(
+                tok,
+                expected_subject="11111111-1111-1111-1111-111111111111",
+            )
+        assert seen_headers.get("apikey") == "sb-pub-key"
+        assert seen_headers.get("accept-encoding") == "identity"
 
     asyncio.run(_run())

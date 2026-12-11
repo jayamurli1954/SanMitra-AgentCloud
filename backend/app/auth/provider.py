@@ -55,7 +55,12 @@ class AuthProvider(Protocol):
         """Verify an access JWT cryptographically and return immutable VerifiedClaims."""
         ...
 
-    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState:
+    async def fetch_verified_user_state(
+        self,
+        access_token: str,
+        *,
+        expected_subject: str | None = None,
+    ) -> VerifiedUserState:
         """Fetch authoritative user verification state from the provider."""
         ...
 
@@ -66,4 +71,8 @@ class AuthProvider(Protocol):
         scope: Literal["local", "global"] = "local",
     ) -> bool:
         """Best-effort revocation of the provider session(s) associated with access_token."""
+        ...
+
+    async def aclose(self) -> None:
+        """Release any underlying async HTTP client resources."""
         ...
