@@ -1,10 +1,10 @@
 # Phase 3A Implementation and Corrective Review Report
 
-**Status:** Controlled local verification complete; final Phase 3A acceptance pending independent review and protected workflow verification.
+**Status:** Phase 3A technically accepted and closed (development foundation only; not production readiness).
 **Date:** 11 December 2026
 **Initial implementation:** PR #3 merged at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`.
-**Corrective branch:** `phase3a/foundation-corrections`, based on verified `main` at that commit.
-**Corrective PR:** [PR #4](https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/4), open, draft, and unmerged. Verification started from clean commit `00e81f2a23ca48a7cea68bdfcd8e298435e2ace9`; verified code, lockfiles, logo and runtime test changes are committed at `86d8bf5`. This final report revision follows as a documentation-only commit on the same branch.
+**Corrective PR #4:** Merged under conditional acceptance at `4ad47a2a72cafbfe71dfc071cead00580bdbde41`.
+**Linux CI correction PR #5:** `phase3a/linux-ci-correction` (Linux-tested commit `24fbe2e68ef27e7b75bcce8612e2afa69a70d88a`), approved for merge following successful Linux verification.
 
 ## Corrective actions from the independent review (10 December 2026)
 
@@ -191,4 +191,29 @@ Because this is a **private GitHub Free** repository, GitHub Environment **requi
 - **Observed Ubuntu Linux results:** Python `3.11.18`, Node.js `24.12.0`, lockfile presence check, and `pip install --require-hashes -r backend/requirements-dev.lock` (including `psycopg-binary 3.3.10`) **passed**. `python -m pytest backend/tests -q` **failed (exit code 2)** during collection with `ModuleNotFoundError: No module named 'app'` because pytest ran from the repository root instead of `backend/`. Subsequent `pip-audit` and frontend steps were skipped.
 - **Corrective action (`phase3a/linux-ci-correction`):** Separated dependency installation and backend testing in `.github/workflows/foundation-dependency-checks.yml` so `python -m pytest tests -q` executes with `working-directory: backend`. Reviewed subsequent `pip-audit` (root paths `backend/requirements*.lock`) and frontend (`working-directory: frontend`) steps; no other path issues exist.
 - **Preserved integrity:** Zero changes to application source code, backend tests, or dependency lockfiles. All three lockfile SHA-256 hashes remain unchanged.
-- **Next gate:** Founder must authorize adding `phase3a/linux-ci-correction` to the `dependency-installation` environment's `deployment-branch-policies` before dispatching the corrected workflow.
+### Final Phase 3A Closure & Linux Acceptance — 11 December 2026
+
+- **Successful Linux workflow (`ubuntu-latest`):** [Run 48738291793](https://github.com/jayamurli1954/SanMitra-AgentCloud/actions/runs/48738291793) on `phase3a/linux-ci-correction` (`24fbe2e68ef27e7b75bcce8612e2afa69a70d88a`) **passed all 7 checks in 31s**:
+  1. Hash-enforced Python dependency installation (`--require-hashes` on `backend/requirements-dev.lock`, 54 packages including `psycopg-binary 3.3.10`): **Passed**.
+  2. Backend pytest (`working-directory: backend`, `python -m pytest tests -q`): **11 passed, 1 warning** (`1.29s`; `StarletteDeprecationWarning` for `httpx` vs `httpx2` in test client only).
+  3. Python runtime dependency audit (`backend/requirements.lock`): **No known vulnerabilities found**.
+  4. Python development dependency audit (`backend/requirements-dev.lock`): **No known vulnerabilities found**.
+  5. Locked npm dependency installation (`npm ci --ignore-scripts`): **Passed** (`0 vulnerabilities`).
+  6. npm vulnerability audit (`npm audit --audit-level=high`): **0 vulnerabilities**.
+  7. TypeScript checking & Vite production build (`npm run build`): **Passed** (`126ms`).
+- **Evidence boundaries:**
+  - **Locally verified (Windows):** Backend `11/11` pytest, Phase 2 isolated synthetic PoC `21/21` regression, `pip check`, `pip-audit`, `npm audit` / `npm audit signatures` (25 signatures, 14 attestations), `tsc -b && vite build`, live browser Vite `/api` proxy (`unavailable` / `connected`), live loopback Uvicorn error/stream/log checks (`access_log=False`), and Psycopg `3.3.10` dialect construction (no DB connection).
+  - **Linux CI verified (`ubuntu-latest`):** Run `48738291793` (all 7 checks above) and `Foundation checks` (`ci.yml`), establishing Windows and Linux compatibility for the tested foundation.
+  - **Independent review (ChatGPT):** Verified PR #5 metadata, 3-file corrective diff (zero application source or dependency lock changes), and workflow run `48738291793` step statuses; granted **APPROVED FOR MERGE**.
+- **Phase 3A technical acceptance:** Granted by founder and independent review. **This acceptance is for the Phase 3A application foundation only and does not constitute production readiness.**
+
+#### Mandatory Future Requirements Carried Forward
+
+- Actual PostgreSQL integration and migration testing.
+- Production access-log security policy.
+- Authentication, workspaces, entitlements, and tenant isolation security (Phase 3B+).
+- Secure workbook ingestion (Phase 3C).
+- All Phase 2 financial integrity correction gates (`docs/08_Implementation/06_Phase_2_Correction_Register.md`).
+- Data retention and deletion controls.
+- GitHub governance reassessment before production (existing GitHub Free private-repository development-only exception remains in effect).
+- Dependency vulnerability reassessment before production.

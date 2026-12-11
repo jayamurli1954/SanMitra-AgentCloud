@@ -7,7 +7,7 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Phase 0 foundation and strategy: complete.
 - Phase 1 product requirements and architecture planning: complete; source documents retain draft/proposed status where decisions remain open.
 - Phase 2 targeted reuse validation and synthetic PoC: complete as a proof of concept. The 21 passing tests are not production-readiness evidence.
-- Phase 3A application foundation: initial PR #3 merged; corrective PR #4 open on `phase3a/foundation-corrections` pending independent review and protected workflow verification.
+- Phase 3A application foundation: complete and technically accepted (not production readiness); Windows and Linux CI foundation checks passed (PR #3, PR #4, PR #5).
 - Phases 3B–3F and Phase 4: pending separate approval.
 
 ## Product principles
