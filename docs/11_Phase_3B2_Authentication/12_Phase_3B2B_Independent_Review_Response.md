@@ -1,6 +1,6 @@
 # Phase 3B.2B Independent Review Response (`IR-01`–`IR-07`)
 
-**Status:** **IR-01–IR-07 & FR-01–FR-04 Implemented & Locally Verified (47/47 Backend + 21/21 Phase 2) — Draft PR #11 Awaiting Final CI & Acceptance**
+**Status:** **IR-01–IR-07 & FR-01–FR-04 Closed & Merged (PR #11 merged at `2bd6718c3934822a4c621d6ba4dff2dcd6bb777f`; Linux CI run `48839548686` passed 21/21 auth & 47/47 total)**
 **Branch:** `phase3b2/auth-foundation`
 **Date:** 11 December 2026
 **Additional Expenditure:** **₹0 / $0**
