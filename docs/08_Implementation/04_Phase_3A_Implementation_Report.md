@@ -4,7 +4,7 @@
 **Date:** 11 December 2026
 **Initial implementation:** PR #3 merged at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`.
 **Corrective branch:** `phase3a/foundation-corrections`, based on verified `main` at that commit.
-**Corrective PR:** [PR #4](https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/4), open, draft, and unmerged. Verification started at `00e81f2a23ca48a7cea68bdfcd8e298435e2ace9`; the final verification commit will be the updated PR head.
+**Corrective PR:** [PR #4](https://github.com/jayamurli1954/SanMitra-AgentCloud/pull/4), open, draft, and unmerged. Verification started from clean commit `00e81f2a23ca48a7cea68bdfcd8e298435e2ace9`; verified code, lockfiles, logo and runtime test changes are committed at `86d8bf5`. This final report revision follows as a documentation-only commit on the same branch.
 
 ## Corrective actions from the independent review (10 December 2026)
 
