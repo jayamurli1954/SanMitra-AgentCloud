@@ -28,15 +28,16 @@
 
 ### Option A1: Supabase Auth (Managed) — **Recommended Primary**
 - **Official Sources (Assessed 11 Dec 2026):**
-  - Pricing: `https://supabase.com/pricing`
+  - Pricing & Project Limits: `https://supabase.com/pricing`
   - Auth & Asymmetric JWT/JWKS: `https://supabase.com/docs/guides/auth/jwts`
   - MFA (`aal1`/`aal2`): `https://supabase.com/docs/guides/auth/auth-mfa`
-  - Regions (Mumbai `ap-south-1`): `https://supabase.com/docs/guides/platform/regions`
-- **Strengths:** Generous 50,000 MAU free tier; predictable **$25/mo Pro** plan; native **Mumbai (`ap-south-1`)** data residency for Indian SMB customers; built-in email verification, password reset, and TOTP MFA; asymmetric JWKS verification lets FastAPI validate tokens locally with `PyJWT` without per-request network calls.
-- **Limitations & Mitigations:**
-  1. Free-tier projects pause after 7 days of inactivity → upgrade to Pro ($25/mo) before pilot/launch.
-  2. Local Docker is unavailable for Supabase CLI → use **JWKS-signed test JWTs** in local/CI pytest suites (verifying the exact FastAPI `PyJWT` validation path) and test live signup/login against a dedicated dev Supabase project during Phase 3B.6 acceptance.
-  3. Keep `users` table in our PostgreSQL schema linked via `external_auth_id` (`UUID` / `TEXT` unique) rather than foreign-keying directly to Supabase's internal `auth.users` schema, preserving portability.
+  - Regions & Data Residency (Mumbai `ap-south-1`): `https://supabase.com/docs/guides/platform/regions` and `https://supabase.com/docs/guides/platform/data-residency`
+- **Strengths:** Generous 50,000 MAU free tier; predictable **$25/mo Pro** base plan (includes $10 compute credit, 8 GB DB, 100k MAU, daily backups with 7-day retention, never pauses); native **Mumbai (`ap-south-1`)** hosting for primary PostgreSQL, Auth service, storage at origin, and database backups; built-in email verification, password reset, and TOTP MFA; asymmetric JWKS verification lets FastAPI validate tokens locally with `PyJWT` without per-request network calls.
+- **Verified Residency & Plan Limitations (`AC-07`):**
+  1. **Free Tier Limits:** Max 2 active projects, 500 MB DB, **no automated backups**, and projects **auto-pause after 7 consecutive days of inactivity**. Supabase bills per organization and does not mix free and paid projects in one organization. Upgrade to Pro ($25/mo) before pilot/launch.
+  2. **Data Residency Scope (`ap-south-1`):** While Auth, PostgreSQL, origin storage, and backups stay in Mumbai, Supabase's **control plane & billing metadata**, **Storage CDN cache** (Cloudflare), **Edge Functions** (unless regionally pinned), and **operational/platform service logs** may be processed or stored centrally (e.g., EU/global nodes). Full compliance remains a shared responsibility.
+  3. **Local Dev & CI:** Local Docker is unavailable for Supabase CLI → use **JWKS-signed test JWTs** in local/CI pytest suites (verifying the exact FastAPI `PyJWT` validation path) and test live signup/login against a dedicated dev Supabase project during Phase 3B.6 acceptance.
+  4. **Provider Independence (`AC-01`):** Define an explicit `AuthProvider` interface in FastAPI (`verify_token(token) -> VerifiedIdentity(provider_issuer, provider_subject, email, email_verified)`). Map `(auth_provider, provider_subject)` uniquely to our internal `users.id` (UUID). Never couple workspace memberships, roles, or entitlements to Supabase's `auth.users` schema. **Do not implement a parallel production authentication system** — Option B remains a documented fallback only.
 
 ### Option A2: Clerk (Managed) — **Not Recommended**
 - **Official Sources (Assessed 11 Dec 2026):** `https://clerk.com/pricing`, `https://clerk.com/docs/security/data-storage`
@@ -58,8 +59,18 @@
 
 ---
 
-## 3. Recommendation
+## 3. Total Operating Cost Context (`AC-07`) & Recommendation
 
-- **Primary Recommendation:** **Supabase Auth (Mumbai `ap-south-1`)** with FastAPI local JWKS verification (`PyJWT[cryptography]`) and decoupled `users.external_auth_id` mapping.
-- **Fallback Recommendation:** **Self-Hosted Established Library (`pwdlib[argon2]` + PostgreSQL HttpOnly Sessions)** if the founder prefers zero external vendor dependency and full offline/CI end-to-end auth testing without a managed IdP.
-- **Decision Required:** Founder approval in `09_Founder_Decision_Register.md` (`DR-01`) before Phase 3B.2 begins.
+The **$25/month** Supabase Pro fee is a **base auth + database infrastructure estimate**, not the complete commercial operating cost:
+
+| Cost Category | Phase 3B (Dev & CI) | Future Commercial Launch (Requires Approval) |
+|---|---|---|
+| Authentication & Managed DB | $0/mo (native PG 16 + test JWKS / free dev tier) | $25/mo base (Supabase Pro) + usage overages |
+| Backend & Frontend Hosting | $0/mo (local) | Cloud hosting (provider/tier TBD) |
+| Transactional Email | $0/mo (test/console only) | Provider-dependent (SMTP/API) |
+| AI Model APIs | $0/mo (excluded in 3B) | Usage-based (deferred to 3D+) |
+| Backups, Monitoring & GitHub | $0/mo (GitHub Free dev exception) | Required (monitoring + GitHub Pro reassessment) |
+
+- **Primary Recommendation (`DR-01`, Proposed):** **Supabase Auth (Mumbai `ap-south-1`)** behind a provider-independent `AuthProvider` interface (`auth_provider` + `provider_subject` → internal `users.id`), with FastAPI local JWKS verification (`PyJWT[cryptography]`).
+- **Fallback Recommendation (Documented Only):** **Self-Hosted Established Library (`pwdlib[argon2]` + PostgreSQL HttpOnly Sessions)** if the founder rejects external IdP dependency. **Not to be implemented alongside Supabase Auth.**
+- **Decision Required:** Explicit founder ratification in `09_Founder_Decision_Register.md` (`DR-01`) before Phase 3B.2 begins.

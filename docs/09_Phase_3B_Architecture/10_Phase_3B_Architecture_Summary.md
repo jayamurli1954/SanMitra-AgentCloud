@@ -17,18 +17,18 @@ All Phase 3A architectural foundations (`ADR-001`–`ADR-012`), Phase 2 mandator
 ## 2. Key Architectural Recommendations
 
 1. **Authentication (`DR-01`):**
-   - **Primary:** **Supabase Auth** in **Mumbai (`ap-south-1`)** — 50,000 MAU free tier ($25/mo Pro at launch), built-in verification/recovery/TOTP MFA, local FastAPI JWKS verification via `PyJWT`, decoupled via `users.external_auth_id`.
-   - **Fallback:** **Self-Hosted (`pwdlib[argon2]` + PostgreSQL HttpOnly sessions)** — $0/mo, zero vendor lock-in, full offline/CI parity.
+   - **Primary (Proposed):** **Supabase Auth** in **Mumbai (`ap-south-1`)** behind a provider-independent `AuthProvider` interface (`auth_provider` + `provider_subject` → internal `users.id`), using local FastAPI JWKS verification (`PyJWT`). No parallel production auth system will be built.
+   - **Fallback (Documented Only):** **Self-Hosted (`pwdlib[argon2]` + PostgreSQL HttpOnly sessions)**.
    - **Rejected:** Clerk (US-only residency, +$100/mo B2B add-on), Auth0 ($150/mo B2B Essentials, no India Public Cloud), and reference product auth.
 2. **PostgreSQL Development & CI (`DR-02`):**
    - Use the **already-installed native local PostgreSQL 16** (`postgresql-x64-16`) for local dev/tests and a **GitHub Actions `postgres:16` service container** for Linux CI — **$0/month**, zero Docker/WSL2 required locally.
 3. **Database & Tenant Isolation (`DR-05`):**
-   - Six core tables (`users`, `workspaces`, `workspace_memberships`, `agent_catalogue`, `agent_entitlements`, `audit_events`) with `UUID` PKs, UTC `TIMESTAMPTZ`, transactional workspace+Owner creation, `agentcloud_app` (`NOBYPASSRLS`) + `SET LOCAL app.current_workspace_id` RLS, and append-only `audit_events`.
+   - Six core tables (`users`, `workspaces`, `workspace_memberships`, `agent_catalogue`, `agent_entitlements`, `audit_events`) with `UUID` PKs, UTC `TIMESTAMPTZ`, international-ready workspace config (`INR`/`IN`/`Asia/Kolkata`/`en-IN` defaults, not hardcoded), transactional workspace+Owner creation, `agentcloud_app` (`NOBYPASSRLS`, non-owner) + `FORCE ROW LEVEL SECURITY` + `SET LOCAL app.current_workspace_id`, and privilege-restricted append-only `audit_events`.
 4. **Entitlements & RBAC (`DR-04`):**
-   - Default-deny 6-step backend pipeline; 4 workspace roles (`Owner`, `Admin`, `Analyst`, `Viewer`) plus strictly separate Platform Admin entitlement provisioning. Customers can never self-grant paid entitlements.
-5. **Estimated Phase 3B Operating Cost:**
-   - **Phase 3B Development & CI:** **$0/month** (native local PG 16 + GitHub Actions `postgres:16` + Supabase/auth free tier).
-   - **Pilot / Launch Estimate (Future, requires approval):** **$25/month** (Supabase Pro in Mumbai `ap-south-1`, covering Auth + 8 GB Postgres) or **$0–$20/month** (Neon Launch + self-hosted auth).
+   - Default-deny 6-step backend pipeline (never trusting JWT claims alone for membership/entitlements); 4 workspace roles (`Owner`, `Admin`, `Analyst`, `Viewer`) plus strictly separate Platform Admin entitlement provisioning (`trial`/`active`/`expired`/`suspended`/`revoked` + `limits_json`).
+5. **Estimated Infrastructure & Total Operating Cost (`AC-07`):**
+   - **Phase 3B Development & CI:** **$0/month**.
+   - **Future Commercial Launch (requires separate approval):** **$25/month** is only the **base Supabase Pro** estimate (Auth + 8 GB DB in Mumbai); total commercial operating cost will also include backend hosting, frontend hosting, transactional email, AI model APIs (3D+), monitoring/backups, and GitHub Pro reassessment.
 
 ---
 
