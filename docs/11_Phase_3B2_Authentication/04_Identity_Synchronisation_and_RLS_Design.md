@@ -29,19 +29,26 @@ Preserves all four Phase 3B.1 roles without modification to their privileges:
 
 ---
 
-## 3. Proposed Schema Addition (Deferred to Phase 3B.2D Migration)
+## 3. Authentication Bootstrap Sequence (`AR-04` — Resolving RLS Circular Dependency)
 
-Add `public.auth_sessions` (owned by `agentcloud_migrator`, `FORCE ROW LEVEL SECURITY` enabled):
+`users` and `auth_sessions` enforce `FORCE ROW LEVEL SECURITY` scoped to `app.current_user_id`. To resolve the bootstrap circularity **without** `BYPASSRLS` or broad `agentcloud_app` table privileges:
 
-- `id` (`uuid PK`)
-- `user_id` (`uuid FK -> users.id ON DELETE CASCADE`)
-- `auth_provider` (`text NOT NULL`)
-- `provider_session_id` (`text NOT NULL`)
-- `status` (`text CHECK (status IN ('active', 'revoked', 'expired'))`)
-- `revoked_at` (`timestamptz NULL`), `revocation_reason` (`text NULL`)
-- `expires_at` (`timestamptz NOT NULL`), `created_at` (`timestamptz NOT NULL`), `last_seen_at` (`timestamptz NOT NULL`)
-- Unique index: `(auth_provider, provider_session_id)`.
-- **RLS & Functions:** `agentcloud_app` gets `SELECT` scoped to `user_id = current_setting('app.current_user_id', true)::uuid`. Session registration and revocation use `SECURITY DEFINER` functions owned by `agentcloud_security_definer` (`register_auth_session`, `revoke_auth_session`, `revoke_all_user_sessions`) so `agentcloud_app` cannot forge another user's session.
+1. **Cryptographic JWT Verification:** FastAPI validates Bearer JWT signature, `iss`, `aud`, `exp`, `nbf`, `sub`, and `session_id`.
+2. **Privileged Narrow Lookup (`resolve_active_session`):** `agentcloud_app` calls `public.resolve_active_session(p_auth_provider, p_provider_subject, p_provider_session_id)` — a `SECURITY DEFINER` function owned by `agentcloud_security_definer` (`SET search_path = pg_catalog, public, pg_temp`) that queries `users` and `auth_sessions` (via `definer_select` RLS policies, matching Phase 3B.1's `workspaces_definer_select` pattern) and returns **only** `(user_id, user_status, email_verified, session_status, session_expires_at, session_revoked_after)`.
+3. **Fail-Closed Gate:** FastAPI rejects with `401` if `session_status != 'active'` or `session_expires_at <= now()`, and `403` if `user_status != 'active'` or `not email_verified`.
+4. **Transaction-Local RLS Context:** Only after step 3 succeeds does FastAPI call `set_transaction_tenant_context(session, user_id=user_id)`.
+5. **Normal App Queries:** All subsequent queries in the transaction run as `agentcloud_app` under full `FORCE RLS`.
+
+## 4. Proposed Schema Addition (Deferred to Phase 3B.2D Migration)
+
+- **`public.users`:** Add `session_revoked_after TIMESTAMPTZ NULL` (`AR-02`).
+- **`public.auth_sessions`** (owned by `agentcloud_migrator`, `FORCE ROW LEVEL SECURITY` enabled):
+  - `id` (`uuid PK`), `user_id` (`uuid FK -> users.id ON DELETE CASCADE`), `auth_provider` (`text NOT NULL`), `provider_session_id` (`text NOT NULL`)
+  - `status` (`text CHECK (status IN ('active', 'revoked', 'expired'))`)
+  - `authenticated_at` (`timestamptz NOT NULL`), `revoked_at` (`timestamptz NULL`), `revocation_reason` (`text NULL`)
+  - `expires_at` (`timestamptz NOT NULL`), `created_at` (`timestamptz NOT NULL`), `last_seen_at` (`timestamptz NOT NULL`)
+  - Unique index: `(auth_provider, provider_session_id)`.
+  - **Concurrency & Lifecycle Functions (`agentcloud_security_definer`):** `register_auth_session(...)` (locks/checks `revoked` terminal state + `session_revoked_after`), `revoke_auth_session(...)`, `revoke_all_user_sessions(...)`, and `resolve_active_session(...)`.
 
 ---
 

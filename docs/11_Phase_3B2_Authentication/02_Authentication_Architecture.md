@@ -34,22 +34,26 @@ Define a Python `Protocol` / ABC in `backend/app/auth/provider.py` (to be implem
 class VerifiedClaims(BaseModel):
     provider: str               # e.g. "supabase"
     subject: str                # JWT `sub` (UUID/string)
-    session_id: str             # JWT `session_id` (or `jti` fallback for non-Supabase providers)
+    session_id: str             # JWT `session_id` (required; never `jti` fallback without stability guarantee)
     email: str
-    email_verified: bool
+    email_verified: bool | None # Populated only from authoritative claim/hook, never `user_metadata` or `aal`/`amr`
     full_name: str | None
     issued_at: datetime
     expires_at: datetime
+    session_created_at: datetime | None  # Authoritative session/auth timestamp if available
 
 class AuthProvider(Protocol):
     async def verify_access_token(self, token: str) -> VerifiedClaims: ...
-    async def revoke_provider_session(self, subject: str, session_id: str) -> None: ...
+    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState: ...
+    async def revoke_provider_session(
+        self, access_token: str, *, scope: Literal["local", "global"] = "local"
+    ) -> bool: ...
 ```
 
 - **Concrete Implementations:**
-  1. `SupabaseAuthProvider` (Production/Staging): Verifies asymmetric JWTs via `PyJWT` + `PyJWKClient` against `AUTH_JWKS_URL` (`https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`).
-  2. `LocalTestAuthProvider` (Unit/CI Tests): Uses ephemeral in-memory ES256/RS256 keypairs generated during test execution — zero external network calls and ₹0 cost.
-  3. Future `SelfHostedGoTrueProvider` / `GenericOIDCProvider`: Drop-in replacement implementing `AuthProvider` with zero changes to FastAPI routes, PostgreSQL schema, or RLS.
+  1. `SupabaseAuthProvider` (Production/Staging): Verifies asymmetric JWTs via `PyJWT` + `PyJWKClient` against `AUTH_JWKS_URL` (`https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`), fetches authoritative `email_confirmed_at` / `last_sign_in_at` via `GET /auth/v1/user` when needed (`AR-03`), and calls `POST /auth/v1/logout?scope=local|global` using the user's Bearer token (`AR-07`).
+  2. `LocalTestAuthProvider` (Unit/CI Tests ONLY — `AR-06`): Uses ephemeral in-memory ES256/RS256 keypairs generated during test execution (`₹0`, offline). **Not** a production or self-hosted fallback; startup in `production`/`staging` (or any env outside `development`/`test`) **fails closed** if `AUTH_PROVIDER=local_test`.
+  3. Future `SelfHostedGoTrueProvider` / `GenericOIDCProvider`: Drop-in production fallback implementing `AuthProvider` with zero changes to FastAPI routes, PostgreSQL schema, or RLS.
 
 ---
 

@@ -15,24 +15,28 @@
 | **Issuer (`iss`)** | Exact match against `AUTH_ISSUER` (e.g., `https://<ref>.supabase.co/auth/v1`). |
 | **Audience (`aud`)** | Exact match against `AUTH_AUDIENCE` (`authenticated`). |
 | **Expiry (`exp`) & `nbf`** | Required `exp`; enforce `exp` and `nbf` (if present) with `leeway=30` seconds max clock skew. |
-| **Subject (`sub`) & `session_id`** | Must be non-empty valid UUID/string; reject tokens lacking `sub` or `session_id`. |
-| **Email Verified** | Require verified email (`email_verified == true` or Supabase `aal`/`amr`/confirmed claim + DB `users.email_verified`) for protected routes. |
+| **Subject (`sub`) & `session_id`** | Must be non-empty valid UUID/string; reject tokens lacking `sub` or `session_id`. Do **not** fall back to `jti` across refresh unless provider stability is guaranteed (`AR-07`). |
+| **Email Verified (`AR-03`)** | **Never** infer from `aal`, `amr`, or client-editable `user_metadata`. Establish authoritatively via `GET /auth/v1/user` (`email_confirmed_at IS NOT NULL`) or a Supabase Custom Access Token Hook (`app_metadata.email_verified == true`), paired with DB `users.email_verified`. Fail closed (`403`) if unavailable. |
 | **Logging** | **Prohibited:** Never log raw JWTs, refresh tokens, `Authorization` headers, or JWKS private material. |
 
 ---
 
-## 2. Explicit Resolution of `IS-03` (Immediate Session Revocation)
+## 2. Explicit Resolution of `IS-03` (`AR-01`, `AR-02`, `AR-05`, `AR-07`)
 
 **Why Stateless JWT Validation Alone Fails `IS-03`:**
-Supabase Auth's `signOut()` revokes the **refresh token**, but any already-issued access-token JWT remains cryptographically valid until `exp` (default 5–60 minutes depending on project config). Therefore, stateless JWT validation alone **cannot** enforce immediate logout or compromised-session termination.
+Supabase Auth's `signOut()` revokes refresh tokens, leaving already-issued access-token JWTs cryptographically valid until `exp` (`600s` provisional default).
 
-**SanMitra-AgentCloud `IS-03` Enforcement Mechanism (PostgreSQL `auth_sessions` Registry):**
-1. **Session Registration (`POST /api/v1/auth/session`):** After client SDK login, the frontend calls `POST /api/v1/auth/session` with its verified Bearer JWT. FastAPI validates the JWT, synchronizes the user via `agentcloud_auth_sync`, and records `(user_id, auth_provider, provider_session_id, expires_at)` in `public.auth_sessions` (`revoked_at IS NULL`).
-2. **Per-Request Enforcement:** On every protected request, `get_current_user()` checks `auth_sessions` for `(provider_session_id, user_id)` where `revoked_at IS NULL AND expires_at > now()`.
-   - *Design Choice (`ADR-014`):* **Fail-closed** — a valid JWT whose `session_id` has no active (unrevoked, unexpired) row in `auth_sessions` is rejected with `401 Session revoked or not registered`.
-3. **Single-Session Logout (`POST /api/v1/auth/logout`):** Sets `revoked_at = now()`, `revocation_reason = 'user_logout'` on the current `provider_session_id` row in `auth_sessions` and emits an `audit_events` row. Subsequent requests using that same access JWT are **immediately rejected** (`401`), even before `exp`.
-4. **All-Session / Compromised-Session Logout (`POST /api/v1/auth/logout-all`):** Sets `revoked_at = now()`, `revocation_reason = 'user_logout_all'` on **all** active `auth_sessions` rows for `user_id`.
-5. **Disabled/Suspended Users:** `get_current_user()` also checks `users.status == 'active'`; suspending or deleting a user immediately blocks all requests across all sessions.
+**Session State Machine (`AR-01` & `AR-05`):**
+- States: `active` → `revoked` (terminal) or `expired` (terminal).
+- **No Reactivation (`AR-01`):** `register_auth_session()` uses `ON CONFLICT (auth_provider, provider_session_id)` and **rejects** (`401`) any session whose `status = 'revoked'`, `revoked_at IS NOT NULL`, or `expires_at <= now()`. Revoked rows are retained at least until `expires_at + 24h` to block replay.
+- **Immutable Lifetimes (`AR-05`):** `created_at` and `authenticated_at` are immutable; `expires_at = created_at + 7 days` (provisional absolute lifetime) is **never** extended by token refresh or idempotent `POST /api/v1/auth/session`. Refresh/idempotent calls only update `last_seen_at` on `active` sessions.
+
+**Complete `logout-all` Enforcement (`AR-02`):**
+- `public.users.session_revoked_after` (`timestamptz`) is updated atomically by `revoke_all_user_sessions()`, alongside revoking all `auth_sessions` rows for `user_id` and calling Supabase `POST /auth/v1/logout?scope=global` (best-effort; local revocation always succeeds even if provider call fails, with retry/audit logging per `AR-07`).
+- When registering a previously unregistered `session_id` via `POST /api/v1/auth/session`, FastAPI **never** relies on JWT `iat` alone. It checks authoritative `session_created_at` / `last_sign_in_at` (from `GET /auth/v1/user` or Custom Access Token Hook) against `users.session_revoked_after`; if earlier or unavailable when `session_revoked_after` is set, registration **fails closed (`401`)**.
+
+**Browser Token Storage & Recovery (`AR-07`):**
+- Store access tokens **in memory only** (never `localStorage`, mitigating XSS exfiltration). Password recovery redirect URLs must be strictly allowlisted in Supabase Auth (`redirectTo` validated against known origins).
 
 ---
 

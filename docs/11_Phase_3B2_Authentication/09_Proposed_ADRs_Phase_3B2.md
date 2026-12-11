@@ -10,10 +10,10 @@
 - **Decision:** Use Supabase Auth client SDK directly for signup, login, email verification, refresh, and password recovery; FastAPI exposes `/api/v1/auth/{session,me,logout,logout-all}` behind `AuthProvider` JWKS verification.
 - **Consequences:** User passwords never traverse FastAPI; native Supabase rate-limiting/CAPTCHA apply at `/auth/v1/*`; switching providers later requires updating only the thin frontend SDK adapter and `AuthProvider` implementation.
 
-## ADR-014: PostgreSQL `auth_sessions` Registry for Immediate Revocation (`IS-03`)
-- **Context:** Supabase `signOut()` revokes refresh tokens, leaving issued asymmetric JWTs valid until `exp`.
-- **Decision:** Add `public.auth_sessions` (in Phase 3B.2D) with `FORCE RLS`, keyed by `(auth_provider, provider_session_id)`, checked fail-closed on every protected request.
-- **Consequences:** Immediate single-session and all-session logout enforcement before `exp`, zero per-request network calls to Supabase Auth, and deterministic testability in CI.
+## ADR-014: PostgreSQL `auth_sessions` Registry & `session_revoked_after` Cutoff (`IS-03`)
+- **Context:** Supabase `signOut()` revokes refresh tokens, leaving issued asymmetric JWTs valid until `exp`, and `logout-all` must also block unregistered provider sessions.
+- **Decision:** Add `public.auth_sessions` (`FORCE RLS`) and `public.users.session_revoked_after` (in Phase 3B.2D), managed exclusively via `SECURITY DEFINER` functions (`resolve_active_session`, `register_auth_session`, `revoke_auth_session`, `revoke_all_user_sessions`). Revoked/expired sessions are terminal (never reactivated); `expires_at` is immutable; unregistered sessions require `session_created_at > session_revoked_after`.
+- **Consequences:** Immediate single-session and all-session revocation before `exp`, zero per-request Supabase calls, and deterministic `AR-01`/`AR-02`/`AR-04`/`AR-05` enforcement.
 
 ## ADR-015: Fail-Closed Email Collision Handling in Identity Synchronisation
 - **Context:** `users` enforces both `uq_users_provider_subject` and `uq_users_email_lower`.
