@@ -26,23 +26,25 @@
 **Why Stateless JWT Validation Alone Fails `IS-03`:**
 Supabase Auth's `signOut()` revokes refresh tokens, leaving already-issued access-token JWTs cryptographically valid until `exp` (`600s` provisional default).
 
-**Session State Machine (`AR-01` & `AR-05`):**
+**Session State Machine & Retention (`FC-01`, `AR-05`):**
 - States: `active` → `revoked` (terminal) or `expired` (terminal).
-- **No Reactivation (`AR-01`):** `register_auth_session()` uses `ON CONFLICT (auth_provider, provider_session_id)` and **rejects** (`401`) any session whose `status = 'revoked'`, `revoked_at IS NOT NULL`, or `expires_at <= now()`. Revoked rows are retained at least until `expires_at + 24h` to block replay.
-- **Immutable Lifetimes (`AR-05`):** `created_at` and `authenticated_at` are immutable; `expires_at = created_at + 7 days` (provisional absolute lifetime) is **never** extended by token refresh or idempotent `POST /api/v1/auth/session`. Refresh/idempotent calls only update `last_seen_at` on `active` sessions.
+- **No Reactivation (`AR-01`):** `register_auth_session()` uses `ON CONFLICT (auth_provider, provider_session_id)` and **rejects** (`401`) any row with `status != 'active'`, `revoked_at IS NOT NULL`, or `expires_at <= now()`.
+- **Tombstone Retention (`FC-01`):** Never delete revoked/expired `auth_sessions` records solely because `expires_at + 24h` elapsed while a provider refresh token may remain alive. Retain minimal session tombstones (`id`, `user_id`, `auth_provider`, `provider_session_id`, `status`, `revoked_at`, `expires_at`) until the provider session is conclusively invalidated or an independently enforced maximum provider session lifetime has elapsed.
+- **Immutable Lifetimes (`FC-03`):** Anchor `authenticated_at` to authoritative session-bound `session_created_at` (via Supabase Custom Access Token Hook reading `auth.sessions.created_at`). `expires_at = authenticated_at + 7 days` (provisional absolute lifetime) is **never** extended by token refresh or idempotent `POST /api/v1/auth/session`. If `session_created_at` is unavailable, fail closed rather than silently extending lifetime from local registration time.
 
-**Complete `logout-all` Enforcement (`AR-02`):**
-- `public.users.session_revoked_after` (`timestamptz`) is updated atomically by `revoke_all_user_sessions()`, alongside revoking all `auth_sessions` rows for `user_id` and calling Supabase `POST /auth/v1/logout?scope=global` (best-effort; local revocation always succeeds even if provider call fails, with retry/audit logging per `AR-07`).
-- When registering a previously unregistered `session_id` via `POST /api/v1/auth/session`, FastAPI **never** relies on JWT `iat` alone. It checks authoritative `session_created_at` / `last_sign_in_at` (from `GET /auth/v1/user` or Custom Access Token Hook) against `users.session_revoked_after`; if earlier or unavailable when `session_revoked_after` is set, registration **fails closed (`401`)**.
+**Complete `logout-all` Enforcement (`FC-02`):**
+- `public.users.session_revoked_after` (`timestamptz`) is updated atomically by `revoke_all_user_sessions()` while holding a row lock (`SELECT ... FOR UPDATE` on `public.users WHERE id = v_user_id`), serializing concurrent `register_auth_session()` and `logout-all` calls.
+- **Session-Bound Evidence Only:** Account-level `last_sign_in_at` is **never** used as proof of a specific session's authentication time. `register_auth_session()` requires session-bound `session_created_at` (from `auth.sessions.created_at` via Custom Access Token Hook); if `session_revoked_after IS NOT NULL` and `session_created_at` is absent or `<= session_revoked_after`, registration **fails closed (`401`)**.
+- **Provider Logout Coordination (`FC-04`, `AR-07`):** Local PostgreSQL revocation commits first; `POST /auth/v1/logout?scope=local|global` runs best-effort with bounded retries (never persisting raw access or refresh tokens in retry queues or logs) and logs sanitized `audit_events` on partial failure.
 
-**Browser Token Storage & Recovery (`AR-07`):**
-- Store access tokens **in memory only** (never `localStorage`, mitigating XSS exfiltration). Password recovery redirect URLs must be strictly allowlisted in Supabase Auth (`redirectTo` validated against known origins).
+**Email Change & Verification Integrity (`FC-04`):**
+- On email change in Supabase, `users.email_verified` is refreshed from authoritative `GET /auth/v1/user` (`email_confirmed_at`); a stale JWT claiming an older verified state **never** restores invalidated email verification.
 
 ---
 
 ## 3. Token Lifetimes, Refresh & Provider Outage Behaviour
 
-- **Access Token Lifetime:** Recommend **5–15 minutes** (configured in Supabase Auth).
+- **Access Token Lifetime:** Provisional default **600 seconds** (10 minutes; configured in Supabase Auth).
 - **Refresh Token Lifecycle:** Rotating refresh tokens managed by Supabase Auth SDK (`autoRefreshToken: true`); on refresh, the client receives a new access JWT with the same `session_id` (or if rotated to a new `session_id`, calls `POST /api/v1/auth/session` idempotently).
 - **Absolute Session Expiry:** `auth_sessions.expires_at` capped at max 7 days (configurable), requiring re-authentication after expiry.
 - **Provider Outage Behaviour:**

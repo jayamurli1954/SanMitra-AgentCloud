@@ -10,10 +10,10 @@
 - **Decision:** Use Supabase Auth client SDK directly for signup, login, email verification, refresh, and password recovery; FastAPI exposes `/api/v1/auth/{session,me,logout,logout-all}` behind `AuthProvider` JWKS verification.
 - **Consequences:** User passwords never traverse FastAPI; native Supabase rate-limiting/CAPTCHA apply at `/auth/v1/*`; switching providers later requires updating only the thin frontend SDK adapter and `AuthProvider` implementation.
 
-## ADR-014: PostgreSQL `auth_sessions` Registry & `session_revoked_after` Cutoff (`IS-03`)
+## ADR-014: PostgreSQL `auth_sessions` Tombstones & `session_revoked_after` Cutoff (`IS-03`)
 - **Context:** Supabase `signOut()` revokes refresh tokens, leaving issued asymmetric JWTs valid until `exp`, and `logout-all` must also block unregistered provider sessions.
-- **Decision:** Add `public.auth_sessions` (`FORCE RLS`) and `public.users.session_revoked_after` (in Phase 3B.2D), managed exclusively via `SECURITY DEFINER` functions (`resolve_active_session`, `register_auth_session`, `revoke_auth_session`, `revoke_all_user_sessions`). Revoked/expired sessions are terminal (never reactivated); `expires_at` is immutable; unregistered sessions require `session_created_at > session_revoked_after`.
-- **Consequences:** Immediate single-session and all-session revocation before `exp`, zero per-request Supabase calls, and deterministic `AR-01`/`AR-02`/`AR-04`/`AR-05` enforcement.
+- **Decision:** Add `public.auth_sessions` (`FORCE RLS`) and `public.users.session_revoked_after` (in Phase 3B.2D), managed exclusively via `SECURITY DEFINER` functions (`resolve_active_session`, `register_auth_session`, `revoke_auth_session`, `revoke_all_user_sessions`; `REVOKE ALL FROM PUBLIC`). Revoked/expired tombstones are retained until the provider session is conclusively invalidated or max provider lifetime elapses; `expires_at` is anchored to `authenticated_at` (`session_created_at`) and immutable; `register_auth_session()` and `revoke_all_user_sessions()` serialize on `public.users FOR UPDATE` and require session-bound `session_created_at > session_revoked_after` (failing closed if absent).
+- **Consequences:** Immediate single-session and all-session revocation before `exp`, zero per-request Supabase calls, and deterministic `FC-01`/`FC-02`/`FC-03`/`FC-06` enforcement.
 
 ## ADR-015: Fail-Closed Email Collision Handling in Identity Synchronisation
 - **Context:** `users` enforces both `uq_users_provider_subject` and `uq_users_email_lower`.

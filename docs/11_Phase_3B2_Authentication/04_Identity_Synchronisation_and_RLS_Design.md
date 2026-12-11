@@ -48,7 +48,12 @@ Preserves all four Phase 3B.1 roles without modification to their privileges:
   - `authenticated_at` (`timestamptz NOT NULL`), `revoked_at` (`timestamptz NULL`), `revocation_reason` (`text NULL`)
   - `expires_at` (`timestamptz NOT NULL`), `created_at` (`timestamptz NOT NULL`), `last_seen_at` (`timestamptz NOT NULL`)
   - Unique index: `(auth_provider, provider_session_id)`.
-  - **Concurrency & Lifecycle Functions (`agentcloud_security_definer`):** `register_auth_session(...)` (locks/checks `revoked` terminal state + `session_revoked_after`), `revoke_auth_session(...)`, `revoke_all_user_sessions(...)`, and `resolve_active_session(...)`.
+  - **Concurrency, Privileges & Trust Boundary (`FC-02`, `FC-06`):**
+    - All 4 functions (`resolve_active_session`, `register_auth_session`, `revoke_auth_session`, `revoke_all_user_sessions`) are `SECURITY DEFINER`, owned by `agentcloud_security_definer`, with `SET search_path = pg_catalog, public, pg_temp`.
+    - `REVOKE ALL ... FROM PUBLIC, agentcloud_auth_sync` and `GRANT EXECUTE ... TO agentcloud_app` (with `register_auth_session` / `revoke_*` verifying caller-bound `(p_auth_provider, p_provider_subject, p_provider_session_id)` and `app.current_user_id` where applicable; `resolve_active_session` returns status metadata only).
+    - `register_auth_session()` and `revoke_all_user_sessions()` acquire `SELECT ... FOR UPDATE` on `public.users WHERE id = v_user_id` to serialize concurrent registration and `logout-all`.
+    - **Trusted-Backend Boundary:** PostgreSQL does **not** independently verify JWT signatures; FastAPI must verify the JWT cryptographically before invoking any identity/session function.
+    - **Rollback Warning (`FC-06`):** In production, rolling back `auth_sessions` / `session_revoked_after` must **never** silently discard revocation tombstones and restore previously revoked access.
 
 ---
 

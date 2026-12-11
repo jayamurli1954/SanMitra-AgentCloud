@@ -24,10 +24,10 @@
    - Identified `uq_users_email_lower` collision risk in `upsert_identity_user()` (handled via `409 Conflict`, no auto-merge).
    - Identified missing `PyJWT[crypto]` and runtime `httpx` in `backend/requirements.txt` (requires separate dependency approval before 3B.2B).
 
-## 3. Independent Review Corrections (`AR-01`–`AR-08`)
-All eight review observations (`AR-01`–`AR-08`) are addressed at the design level and mapped in [10_Independent_Architecture_Review_Response.md](10_Independent_Architecture_Review_Response.md), including terminal session-revocation state (`AR-01`), `users.session_revoked_after` + `session_created_at` checks (`AR-02`), authoritative `email_confirmed_at` verification (`AR-03`), `resolve_active_session()` RLS bootstrap (`AR-04`), immutable 7-day `expires_at` (`AR-05`), `LocalTestAuthProvider` production block (`AR-06`), `AuthProvider.revoke_provider_session(access_token, scope)` + in-memory token storage (`AR-07`), and `PyJWT[crypto]`/`httpx==0.29.0` + Supabase ToS vs. Pro operational clarification (`AR-08`).
+## 3. Independent Review & Final Closure Corrections (`AR-01`–`AR-08`, `FC-01`–`FC-06`)
+All eight review observations (`AR-01`–`AR-08`) and all six final closure corrections (`FC-01`–`FC-06`) are addressed at the design level and mapped in [10_Independent_Architecture_Review_Response.md](10_Independent_Architecture_Review_Response.md), including minimal revocation tombstones (`FC-01`), session-bound `session_created_at` + `SELECT ... FOR UPDATE` serialization (`FC-02`), `authenticated_at`-anchored 7-day `expires_at` (`FC-03`), `persistSession: false` + CSP + email-change re-verification (`FC-04`), `PyJWT>=2.15.1` + `httpx==0.29.0` advisory assessment (`FC-05`), and unmounted routes until `3B.2D`+`3B.2E` complete (`FC-06`).
 
 ## 4. Unresolved Design / Pre-Production Questions
-1. Exact Supabase access-token TTL configuration (provisional default `600s`) when a dev project is eventually authorized.
+1. Confirmation of provisional defaults (`600s` access-token TTL, `7-day` absolute session lifetime) and `LocalTestAuthProvider` for `3B.2B`–`3B.2F`.
 2. Custom SMTP provider selection (`AWS SES ap-south-1` vs. Resend) and DPA/subprocessor sign-off (`IS-05`) prior to Phase 3F/4.
-3. Dependency approval for `PyJWT[crypto]` (e.g., `2.10.1`, MIT + `cryptography` Apache-2.0/BSD-3-Clause) and promoting `httpx==0.29.0` (BSD-3-Clause, already in `requirements-dev.lock`) to `backend/requirements.txt` prior to Phase 3B.2B.
+3. Dependency approval for `PyJWT[crypto]>=2.15.1` and runtime `httpx==0.29.0` (with response-size caps / patched check) prior to Phase 3B.2B.

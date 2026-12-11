@@ -9,7 +9,7 @@
 
 - **Existing:** `backend/app/main.py` mounts `health_router` at `/api/health`.
 - **Phase 3B.0 (`05_API_and_Frontend_Contracts.md`):** Specified `/api/v1` with direct client SDK auth + `GET /api/v1/me` + `POST /api/v1/auth/logout-audit`.
-- **Reconciled Phase 3B.2 Contract (`/api/v1/auth/*`):** Keep signup, login, email verification, token refresh, and password recovery on the **Supabase Auth client SDK** (zero password exposure to FastAPI), and expose the following FastAPI endpoints under `/api/v1/auth`:
+- **Reconciled Phase 3B.2 Contract (`/api/v1/auth/*`):** Keep signup, login, email verification, token refresh, and password recovery on the **Supabase Auth client SDK** (zero password exposure to FastAPI; `persistSession: false`). FastAPI endpoints below are **kept unmounted/inaccessible until both Phase 3B.2D and Phase 3B.2E are complete** (`FC-06`):
 
 | Method | Path | Auth Required | Purpose |
 |---|---|---|---|

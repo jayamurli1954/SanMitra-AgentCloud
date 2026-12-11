@@ -22,7 +22,13 @@
 | **Provider Independence** | Frontend uses a thin client adapter; backend still depends only on `AuthProvider` JWKS verification + session endpoints. | Tighter backend coupling to provider REST login/refresh payloads. |
 | **3B.0 Consistency** | Matches `05_API_and_Frontend_Contracts.md` (`DR-01`). | Diverges from `05_API_and_Frontend_Contracts.md`. |
 
-**Recommendation (`ADR-013`):** Use **Option A (Direct Client SDK Authentication)** for signup, login, email verification, token refresh, and password recovery. FastAPI exposes `/api/v1/auth/session` (establish/register verified session), `/api/v1/auth/logout` (revoke current session), `/api/v1/auth/logout-all` (revoke all user sessions), and `/api/v1/auth/me` (return verified user profile).
+**Recommendation (`ADR-013`):** Use **Option A (Direct Client SDK Authentication)** for signup, login, email verification, token refresh, and password recovery. FastAPI exposes `/api/v1/auth/session`, `/api/v1/auth/logout`, `/api/v1/auth/logout-all`, and `/api/v1/auth/me` **only after both Phase 3B.2D and 3B.2E are complete** (`FC-06`).
+
+**Browser SDK Persistence & XSS Controls (`FC-04`):**
+- Configure Supabase JS SDK with `auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true }` so **neither access tokens nor refresh tokens** are written to `localStorage` or `sessionStorage`.
+- **Page Reload Trade-off:** Because tokens are held in memory only, a full browser reload clears the in-memory session (requiring re-login unless a future `HttpOnly; Secure; SameSite=Lax` BFF cookie pattern is adopted in Phase 3B.5).
+- **CSP & XSS:** In-memory storage does not stop active XSS; Phase 3B.5 frontend must enforce a strict `Content-Security-Policy` (`script-src 'self'`, no `unsafe-inline`).
+- **Password Recovery Redirects:** Strictly allowlist `redirectTo` URLs in Supabase Auth configuration to exact SanMitra origins.
 
 ---
 
