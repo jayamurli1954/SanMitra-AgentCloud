@@ -1,8 +1,8 @@
 # Independent Architecture Review and Correction Register (Phase 3B.0)
 
-**Status:** Proposed Corrections Recorded — Pending Independent Review & Founder Authorization
-**Branch:** `phase3b/architecture-design` (Draft PR #6)
-**Baseline Commit Reviewed:** `66b221d3872c2f25e7e4bd77c2de56073f790c54`
+**Status:** **Final Review Accepted — Phase 3B.0 Closed (11 December 2026)**
+**Branch:** `phase3b/architecture-design` (PR #6)
+**Reviewed Commit:** `aaf6fef169b6d3525c90f6c9c459de7878340e17`
 **Date:** 11 December 2026
 
 ---
@@ -11,14 +11,14 @@
 
 | Observation | Initial Assessment | Severity | Affected Documents | Current Disposition |
 |---|---|---|---|---|
-| **AC-01** — Auth provider independence | Partially addressed (had `external_auth_id` only; needed explicit interface & `(auth_provider, provider_subject)` mapping) | High | `01`, `02`, `10` | **Corrected** |
-| **AC-02** — PostgreSQL RLS & tenant isolation | Partially addressed (needed `FORCE RLS`, non-owner role, default-deny `NULLIF`, circular RLS bootstrap explanation, & restricted-role test rule) | Critical | `02`, `03`, `07`, `10` | **Corrected** |
-| **AC-03** — Auth & session security | Partially addressed (needed explicit JWKS rotation, `alg` allowlist, token storage, refresh, disabled-user DB check, CORS/CSRF, & no claim-only authZ) | Critical | `01`, `03`, `05`, `07` | **Corrected** |
-| **AC-04** — Agent entitlement architecture | Partially addressed (needed `trial` state & `limits_json` future extensibility) | Medium | `02`, `04`, `10` | **Corrected** |
-| **AC-05** — International market readiness | Partially addressed (had `country_code`/`base_currency` only; needed `timezone`, `locale`, & explicit non-hardcoded `INR` default) | Medium | `02`, `03`, `05`, `10` | **Corrected** |
-| **AC-06** — Audit trail & data lifecycle | Partially addressed (needed explicit non-cryptographic tamper caveat & suspension vs recovery vs purge vs backup/statutory distinction) | High | `02`, `07`, `10` | **Corrected** |
-| **AC-07** — Infrastructure cost & vendor risk | Partially addressed (needed official Supabase log/control-plane residency nuances, free-tier backup/pause limits, & total commercial cost breakdown) | Medium | `01`, `09`, `10` | **Corrected** |
-| **AC-08** — Security acceptance testing | Partially addressed (needed explicit 12-scenario negative matrix & restricted `agentcloud_app` role in Linux CI `postgres:16`) | Critical | `07` | **Corrected** |
+| **AC-01** — Auth provider independence | Partially addressed (had `external_auth_id` only; needed explicit interface & `(auth_provider, provider_subject)` mapping) | High | `01`, `02`, `10` | **Accepted** |
+| **AC-02** — PostgreSQL RLS & tenant isolation | Partially addressed (needed `FORCE RLS`, non-owner role, default-deny `NULLIF`, circular RLS bootstrap explanation, & restricted-role test rule) | Critical | `02`, `03`, `07`, `10` | **Accepted with implementation safeguards (`IS-01`, `IS-02`, `IS-04`)** |
+| **AC-03** — Auth & session security | Partially addressed (needed explicit JWKS rotation, `alg` allowlist, token storage, refresh, disabled-user DB check, CORS/CSRF, & no claim-only authZ) | Critical | `01`, `03`, `05`, `07` | **Accepted with implementation safeguards (`IS-03`, `IS-04`)** |
+| **AC-04** — Agent entitlement architecture | Partially addressed (needed `trial` state & `limits_json` future extensibility) | Medium | `02`, `04`, `10` | **Accepted** |
+| **AC-05** — International market readiness | Partially addressed (had `country_code`/`base_currency` only; needed `timezone`, `locale`, & explicit non-hardcoded `INR` default) | Medium | `02`, `03`, `05`, `10` | **Accepted** |
+| **AC-06** — Audit trail & data lifecycle | Partially addressed (needed explicit non-cryptographic tamper caveat & suspension vs recovery vs purge vs backup/statutory distinction) | High | `02`, `07`, `10` | **Accepted with pre-production conditions** |
+| **AC-07** — Infrastructure cost & vendor risk | Partially addressed (needed official Supabase log/control-plane residency nuances, free-tier backup/pause limits, & total commercial cost breakdown) | Medium | `01`, `09`, `10` | **Accepted for development (`IS-05`)** |
+| **AC-08** — Security acceptance testing | Partially addressed (needed explicit 12-scenario negative matrix & restricted `agentcloud_app` role in Linux CI `postgres:16`) | Critical | `07` | **Accepted as a test plan** |
 
 ---
 
@@ -82,7 +82,17 @@
 
 ---
 
-## 3. Preserved Baselines
+## 3. Mandatory Implementation Safeguards (`IS-01`–`IS-05`)
+
+| Reference | Safeguard | Target Phase |
+|---|---|---|
+| **IS-01** | Harden `SECURITY DEFINER` functions using a fixed safe `search_path` (`pg_catalog, public`), schema-qualified references, revoked `PUBLIC` execute, restricted execution grants, and a dedicated least-privilege function owner. | **3B.1** |
+| **IS-02** | Prevent the runtime database role (`agentcloud_app`) from performing `TRUNCATE`, DDL, role escalation, or unauthorized audit modifications (`UPDATE`/`DELETE`/`TRUNCATE` on `audit_events`). | **3B.1** |
+| **IS-03** | Recognize that locally verified JWTs may remain valid after logout until expiry. Define token lifetime and revocation behavior explicitly in Phase 3B.2. | **3B.2** |
+| **IS-04** | Ensure workspace bootstrap and tenant context cannot be established using unverified client-supplied identities or workspace IDs. | **3B.1 / 3B.2 / 3B.3** |
+| **IS-05** | Treat regional data residency, backup locations, operational logs, and vendor contractual commitments as mandatory pre-production verification requirements. | **3F / Pre-Prod** |
+
+## 4. Preserved Baselines
 
 - Phase 3A closure documentation (`docs/08_Implementation/04_Phase_3A_Implementation_Report.md`, `PLANS.md`, `README.md`) is unchanged.
 - Phase 2 mandatory correction gates `C-01`–`C-06` (`docs/08_Implementation/06_Phase_2_Correction_Register.md`) are unchanged.
