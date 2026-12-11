@@ -1,12 +1,27 @@
 <#
 .SYNOPSIS
     Securely create gitignored backend/.env using masked interactive password prompts.
-    URL-encodes passwords for SQLAlchemy/psycopg compatibility and never prints secrets.
+    Refuses to overwrite an existing backend/.env without explicit confirmation,
+    URL-encodes passwords for SQLAlchemy/psycopg compatibility, restricts NTFS ACLs
+    to the current user, and never prints secrets.
 #>
+[CmdletBinding()]
+param(
+    [switch]$Force
+)
+
 $ErrorActionPreference = "Stop"
 
 $backendDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $envPath = Join-Path $backendDir ".env"
+
+if ((Test-Path $envPath) -and -not $Force) {
+    $confirm = Read-Host "backend/.env already exists. Overwrite it? [y/N]"
+    if ($confirm -notin @("y", "Y", "yes", "YES")) {
+        Write-Host "Aborted: existing backend/.env was left unchanged." -ForegroundColor Yellow
+        exit 0
+    }
+}
 
 function Read-PlainSecret([string]$Prompt) {
     $secure = Read-Host -Prompt $Prompt -AsSecureString
@@ -40,7 +55,16 @@ POSTGRES_TEST_AUTH_SYNC_URL=postgresql+psycopg://agentcloud_auth_sync:${sEsc}@12
 "@
 
     [System.IO.File]::WriteAllText($envPath, $content, (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host "Wrote gitignored $envPath without printing secrets." -ForegroundColor Green
+
+    # Attempt to restrict local NTFS permissions on backend/.env to the current Windows user.
+    & icacls $envPath /inheritance:r /grant:r "$($env:USERNAME):(F)" *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Wrote gitignored $envPath (NTFS ACL restricted to $($env:USERNAME)) without printing secrets." -ForegroundColor Green
+    }
+    else {
+        Write-Host "Wrote gitignored $envPath without printing secrets." -ForegroundColor Green
+        Write-Warning "Could not strip inherited NTFS ACLs on $envPath without elevated privileges; restrict access via an elevated prompt if this machine is shared."
+    }
 }
 finally {
     $migratorPw = $null

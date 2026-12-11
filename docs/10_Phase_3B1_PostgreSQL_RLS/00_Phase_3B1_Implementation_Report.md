@@ -65,8 +65,16 @@ Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (
    powershell -ExecutionPolicy Bypass -File D:\SanMitra-AgentCloud\backend\scripts\setup_local_postgres.ps1
    ```
 
-3. **Run migrations and tests against the disposable `agentcloud_test` database** (never `agentcloud_dev`):
-   Set `AGENTCLOUD_ENV=test`, `DATABASE_URL` (`agentcloud_migrator` on `agentcloud_test`), `POSTGRES_TEST_MIGRATOR_URL`, `POSTGRES_TEST_APP_URL`, and `POSTGRES_TEST_AUTH_SYNC_URL` in your local shell session, then run `python -m alembic upgrade head` and `python -m pytest tests -rs -q` from `backend/`.
+3. **Configure local environment securely (`backend/.env`):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File D:\SanMitra-AgentCloud\backend\scripts\configure_local_env.ps1
+   ```
+   - Uses masked `Read-Host -AsSecureString` prompts (zero CLI password args or shell history), refuses to overwrite an existing `backend/.env` without explicit `y` confirmation, and attempts to restrict NTFS file permissions to the current Windows user (warning if elevation is needed to strip inherited `D:\` ACLs).
+   - `backend/.env` is excluded from Git (`.gitignore:2:.env`), but stores plaintext local development credentials and currently inherits `D:\` NTFS permissions (`BUILTIN\Users:(I)(RX)`, `Authenticated Users:(I)(M)` — non-elevated `icacls` cannot strip inherited ACLs); restrict via an elevated prompt if the workstation is shared. Production requires a dedicated secret manager.
+
+4. **Run migrations and tests using the designated migrator/test connections:**
+   - **Development database (`agentcloud_dev`, non-destructive):** Set `AGENTCLOUD_ENV=development` and `DATABASE_URL` to `MIGRATION_DATABASE_URL` (`agentcloud_migrator` on `agentcloud_dev`), then run `python -m alembic upgrade head`.
+   - **Disposable test database (`agentcloud_test`, destructive roundtrip & RLS suite):** Set `AGENTCLOUD_ENV=test`, `DATABASE_URL` to `POSTGRES_TEST_MIGRATOR_URL` (`agentcloud_migrator` on `agentcloud_test`), plus `POSTGRES_TEST_MIGRATOR_URL`, `POSTGRES_TEST_APP_URL`, and `POSTGRES_TEST_AUTH_SYNC_URL`, then run `python -m alembic upgrade head` and `python -m pytest tests -rs -q` from `backend/`. (The destructive-test guard rejects any database other than `agentcloud_test`.)
 
 ---
 
@@ -80,9 +88,22 @@ Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (
 | Python syntax (`compileall`) | **Passed** | Windows & Linux CI |
 | Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Windows & Linux CI (1 `StarletteDeprecationWarning`) |
 | Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (`2.36s`; isolated synthetic PoC evidence) |
-| Linux CI `postgres:16` (`SR-01`–`SR-07`, `FR-01`–`FR-04`, roundtrip) | **Passed (26/26, 0 skipped)** | Run `48749960749` (and re-run on report update) |
+| Linux CI `postgres:16` (`SR-01`–`SR-07`, `FR-01`–`FR-04`, roundtrip) | **Passed (26/26, 0 skipped)** | Run `48768150881` (`python-syntax` 8s + `postgres-rls-integration` 52s) |
 | Local Windows PostgreSQL `16.11` preflight & roles | **Passed** | All 6 role/DB connections OK; `agentcloud_dev`/`agentcloud_test` owned by `agentcloud_migrator`; `PUBLIC` `CONNECT` revoked |
 | Local Alembic migrations (`agentcloud_dev` & `agentcloud_test`) | **Passed** | `agentcloud_dev` at `20261211_0002 (head)`; `agentcloud_test` `upgrade -> downgrade base -> upgrade head` clean |
 | Local Windows PostgreSQL `16.11` backend suite | **Passed (26/26, 0 skipped)** | `26 passed, 1 warning in 9.62s` (`backend/.env` gitignored) |
 | Legacy DB boundary check (read-only) | **Recorded (Untouched)** | `mitrabooks_db`, `sanmitra`, `sanmitra_restore_drill_20260717t172215z`, `postgres`, `template0`, `template1` untouched; note legacy DBs retain PostgreSQL default `PUBLIC` `CONNECT = True` (no changes made) |
 | Phase 3B.2 (Supabase Auth, JWT, `IS-03`, `SR-07` caller enforcement) | **Pending** | Not started |
+
+---
+
+## 7. Mandatory Deferred Security Register
+
+- **`IS-03`:** JWT expiry, session revocation, and logout enforcement in Phase 3B.2.
+- **`IS-04`:** Identity context derived exclusively from verified server-side authentication.
+- **`SR-07`:** Identity synchronization exclusively through verified JWT claims and `agentcloud_auth_sync`.
+- **`IS-05`:** Regional data residency verification before production deployment.
+- **Legacy Database Access Boundary:** `mitrabooks_db`, `sanmitra`, `sanmitra_restore_drill_20260717t172215z`, `postgres`, `template0`, and `template1` retain default `PUBLIC` `CONNECT = True`; no legacy permission changes authorized without a separate security review.
+- **Production Secrets & Governance:** Local `backend/.env` is development-only; production secrets management and GitHub governance reassessment remain mandatory pre-production gates.
+- **`StarletteDeprecationWarning`:** Future dependency maintenance (retained on approved `HTTPX 0.29.0` pin).
+- **Phase 2 Correction Gates (`C-01`–`C-06`):** Preserved unchanged for Phases 3C/3D.
