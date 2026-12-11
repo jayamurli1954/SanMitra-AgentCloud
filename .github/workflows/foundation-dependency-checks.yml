@@ -18,7 +18,7 @@ jobs:
           python-version: "3.11"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22.12.0"
+          node-version: "24.12.0"
       - name: Require committed resolved locks
         shell: bash
         run: |
@@ -36,6 +36,6 @@ jobs:
       - name: Install locked frontend dependencies and check advisories
         working-directory: frontend
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm audit --audit-level=high
           npm run build

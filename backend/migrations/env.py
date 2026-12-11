@@ -5,17 +5,17 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.db.base import Base
+from app.db.session import validate_database_url
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("DATABASE_URL")
-environment = os.getenv("AGENTCLOUD_ENV", "production").lower()
-if not database_url:
-    raise RuntimeError("DATABASE_URL must be set explicitly before running Alembic")
-if database_url.startswith("sqlite") and environment not in {"development", "test"}:
-    raise RuntimeError("SQLite migrations are only allowed in development or test environments")
+environment = os.getenv("AGENTCLOUD_ENV", "production")
+try:
+    database_url = validate_database_url(os.getenv("DATABASE_URL"), environment=environment)
+except ValueError as exc:
+    raise RuntimeError(str(exc)) from exc
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata

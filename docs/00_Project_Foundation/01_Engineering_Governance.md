@@ -20,5 +20,13 @@ D:\sanmitra_unified-Next and D:\SSDV are read-only references. Existing local ch
 ## Data, finance, and AI
 Do not inspect/disclose secrets, production databases, or customer records for planning. Financial output must be deterministic, reconciled, traceable, and regression-tested. AI explains verified values, discloses missing data and assumptions, and does not invent figures. GST/TDS preparation is not filed return or professional sign-off.
 
+## Development responsibilities
+
+- **ChatGPT:** Product architecture, business requirements, PRDs, development prompts, independent code review, and phase acceptance recommendations.
+- **Google Antigravity:** Primary development, engineering implementation, debugging, testing, documentation, and GitHub pull requests.
+- **Codex:** Optional secondary engineering or review agent when required.
+- **Founder:** Business decisions, expenditure approval, final acceptance, and phase authorization.
+- **GitHub:** Central source of truth, version control, CI/CD, and audit history.
+
 ## Release
 No production changes without acceptance, security/accuracy evidence, backup and rollback readiness, and founder authorization.

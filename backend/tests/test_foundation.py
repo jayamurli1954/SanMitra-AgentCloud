@@ -1,5 +1,9 @@
 import json
 import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 from fastapi import FastAPI
@@ -7,12 +11,12 @@ from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
-from app.db.session import create_database_engine
-from app.main import SafeErrorMiddleware, app
+from app.db.session import create_database_engine, validate_database_url
+from app.main import SafeErrorMiddleware, create_app
 
 
 def test_health_reports_liveness_only() -> None:
-    response = TestClient(app).get("/api/health")
+    response = TestClient(create_app()).get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
@@ -46,6 +50,35 @@ def test_engine_factory_restricts_sqlite_to_local_environments() -> None:
 def test_engine_factory_rejects_blank_url() -> None:
     with pytest.raises(ValueError, match="non-empty"):
         create_database_engine("   ", environment="development")
+
+
+def test_validate_database_url_normalizes_whitespace_and_rejects_case_variants() -> None:
+    assert validate_database_url("  sqlite://  ", environment="development") == "sqlite://"
+    with pytest.raises(ValueError, match="development or test"):
+        validate_database_url("  SQLITE:///agentcloud.db  ", environment="production")
+
+
+@pytest.mark.parametrize(
+    ("database_url", "expected_error"),
+    [
+        ("   ", "non-empty URL"),
+        ("  SQLITE:///agentcloud.db  ", "development or test"),
+    ],
+)
+def test_alembic_enforces_database_url_safeguards(database_url: str, expected_error: str) -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["DATABASE_URL"] = database_url
+    env["AGENTCLOUD_ENV"] = "production"
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "current"],
+        cwd=backend_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert expected_error in result.stderr
 
 
 def test_unexpected_error_returns_generic_response_and_safe_structured_log(caplog) -> None:

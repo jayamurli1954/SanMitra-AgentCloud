@@ -111,3 +111,61 @@ Phase 3A final acceptance remains pending. Phase 3B and production approval rema
 - Frontend: npm lock, Vite client type declaration, brand header and CSS, user-provided logo asset.
 - Documentation: implementation report, dependency approval/verification record, local development and architecture status, and `PLANS.md`.
 - No workflow file, reference repository, production system, or customer data was changed.
+
+## Consolidated Final Verification — 11 December 2026 (Google Antigravity)
+
+Following the handover to Google Antigravity as primary development agent, a final consolidation and verification pass was executed on `phase3a/foundation-corrections` (PR #4) starting from commit `94a742b54f013c537b20b4b44563be5e9893b3f8`.
+
+### Additional corrective actions verified
+
+| Item | Change / Verification |
+|---|---|
+| DB & Alembic URL validation consistency | Extracted `validate_database_url()` in `backend/app/db/session.py` and reused it in `backend/migrations/env.py` so both paths normalize whitespace, reject blank URLs, and enforce case-insensitive SQLite restriction (`make_url(...).get_backend_name().lower() == "sqlite"`) outside `development`/`test`. |
+| Permanent Alembic regression tests | Added unit and subprocess CLI tests in `backend/tests/test_foundation.py` verifying blank `DATABASE_URL` and `  SQLITE:///agentcloud.db  ` rejection in `production`. |
+| CI & local Node/npm alignment | Updated `.github/workflows/foundation-dependency-checks.yml` to `node-version: "24.12.0"` and `npm ci --ignore-scripts` to match the verified local setup. |
+| Status & ignore hygiene | Updated `README.md` to reflect PR #3 merged / PR #4 open on `phase3a/foundation-corrections`, added `*.tsbuildinfo` to `.gitignore`, and recorded revised development responsibilities in `docs/00_Project_Foundation/01_Engineering_Governance.md` and `06_Development_Log.md`. |
+
+### Consolidated verification results
+
+- **Backend suite (`backend/.venv/Scripts/python.exe -B -m pytest -p no:cacheprovider -s tests -q`):** **11 passed, 1 warning** (`5.60s`). All 8 prior tests plus 3 new URL/Alembic safeguard tests passed. The remaining `StarletteDeprecationWarning` (`httpx` vs `httpx2` in `starlette.testclient`) is test-client-only and does not affect runtime FastAPI/Uvicorn behavior; it is retained because `HTTPX 0.29.0` is the approved pin.
+- **Python syntax & package consistency:** `python -m compileall -q backend/app backend/migrations backend/tests` exited `0`; `python -m pip check` reported `No broken requirements found`.
+- **Dependency & supply-chain audits:**
+  - `backend/requirements.lock` (21 runtime packages, SHA-256 `F3145DA9BC0C3B1DC4A545F400B20C6BE1D9AC6E41C98AB63D506E4E00179183`): `pip-audit --no-deps --disable-pip` found **0 vulnerabilities**.
+  - `backend/requirements-dev.lock` (54 runtime+dev packages, SHA-256 `D55BF9B81957BCA984F808BB558F161C87A85369CB5401BB221EA74064F5CB01`): `pip-audit --no-deps --disable-pip` found **0 vulnerabilities**.
+  - `frontend/package-lock.json` (70 records, SHA-256 `9DDD9B714DFB56B14B1838BF5EB6A2A900AB91A37A5C9043CBA306B9EB360597`): `npm audit --audit-level=high` found **0 vulnerabilities**; `npm audit signatures` verified **25 registry signatures** and **14 attestations**.
+  - Note on cross-platform compatibility: Python locks were resolved on Windows (`uv 0.9.18`) and exclude Linux-only wheels unless platform-universal; `frontend/package-lock.json` includes optional platform entries (e.g., `fsevents` 2.3.3 on macOS, skipped on Windows/Linux). Linux CI execution of `foundation-dependency-checks.yml` remains unverified until dispatched.
+- **Frontend build (`npm run build`):** `tsc -b && vite build` passed (`208ms`).
+- **Live loopback Uvicorn verification:**
+  - `create_app()` on `127.0.0.1`: `GET /api/health` returned `200 {"status": "ok"}`.
+  - Test-only `SafeErrorMiddleware` app on `127.0.0.1` (`access_log=False`): synthetic failing route returned `500 {"detail": "An unexpected error occurred."}`; synthetic partial-stream route aborted with `RemoteProtocolError: peer closed connection without sending complete message body (incomplete chunked read)` and logged `RuntimeError: Response failed after start.`; zero synthetic secrets or path identifiers appeared in logs. All test processes were terminated.
+- **Browser-to-backend Vite proxy verification:** Tested live in browser at `http://127.0.0.1:5173/` against Vite dev server:
+  - With backend stopped: rendered `Local API unavailable` and loaded `/sanmitra-logo.png` cleanly.
+  - With Uvicorn started on `127.0.0.1:8000` and page reloaded: `/api/health` returned `200` via Vite proxy and rendered `Local API connected`. Both dev servers were terminated afterward.
+- **Psycopg dialect check:** `psycopg 3.3.10` imported and SQLAlchemy constructed `postgresql+psycopg` engine without opening any database connection.
+- **Phase 2 regression:** `python -B -m pytest -p no:cacheprovider -s validation/phase2 -q` — **21 passed** (`2.19s`; isolated synthetic PoC evidence only).
+
+### GitHub Actions & Environment Protection Blocker
+
+Live `gh api` inspection of `jayamurli1954/SanMitra-AgentCloud` established:
+- `Foundation checks` (`.github/workflows/ci.yml`) passed on `94a742b54f013c537b20b4b44563be5e9893b3f8`.
+- Environment `dependency-installation` (`id: 30368805073`) exists with `custom_branch_policies: true` (`branch_policy` rule `76139576`), but **no `required_reviewers` protection rule is present**.
+- `GET /branches/main/protection` returned HTTP `403`: *"Upgrade to GitHub Pro or make this repository public to enable this feature."*
+
+Because this is a **private GitHub Free** repository, GitHub Environment **required reviewers** and **branch protection rules** are unavailable on the current plan. Per project rules, no plan upgrade was purchased, no control was bypassed, and `foundation-dependency-checks.yml` was **not dispatched**.
+
+**Recommended alternatives for Founder decision:**
+1. Accept local hash-enforced verification (`uv` / `pip-audit` / `npm ci --ignore-scripts` / `npm audit`) plus manual founder-only `workflow_dispatch` restricted to `phase3a/foundation-corrections` via the existing `branch_policy`, or
+2. Upgrade to GitHub Pro/Team (or change visibility) if GitHub-enforced `required_reviewers` is mandatory before running `foundation-dependency-checks.yml`.
+
+### Phase 3A Acceptance Criteria Matrix
+
+| Criterion | Status | Notes |
+|---|---|---|
+| Architecture & ADRs documented | Pass | `docs/08_Implementation/00–03` |
+| Minimal liveness API & frontend connectivity | Pass | Verified in browser via Vite `/api` proxy |
+| DB/Alembic fail-closed safeguards | Pass | Shared `validate_database_url()`, 11/11 backend tests |
+| Safe error & sanitized logging | Pass | Unit tests + live loopback Uvicorn verified |
+| Approved dependency locks & vulnerability scans | Pass | 0 `pip-audit` / `npm audit` findings |
+| Phase 2 correction gates & governance updated | Pass | `06_Phase_2_Correction_Register.md`, `01_Engineering_Governance.md` |
+| Protected GitHub Environment (`required_reviewers`) | **Blocked (Plan Limit)** | Unavailable on private GitHub Free repo; workflow not dispatched |
+| Independent review & Founder acceptance | **Pending** | PR #4 remains draft and unmerged |
