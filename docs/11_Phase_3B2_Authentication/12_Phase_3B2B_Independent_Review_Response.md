@@ -1,0 +1,31 @@
+# Phase 3B.2B Independent Review Response (`IR-01`–`IR-07`)
+
+**Status:** **IR-01–IR-07 & FR-01–FR-04 Implemented & Locally Verified (47/47 Backend + 21/21 Phase 2) — Draft PR #11 Awaiting Final CI & Acceptance**
+**Branch:** `phase3b2/auth-foundation`
+**Date:** 11 December 2026
+**Additional Expenditure:** **₹0 / $0**
+
+---
+
+## `IR-01`–`IR-07` Traceability Matrix
+
+| ID | Finding | Root Cause | Implementation Correction | Affected Files | Added / Updated Tests | Local Result | Linux CI / Limitations |
+|---|---|---|---|---|---|---|---|
+| **IR-01** | Auth tests not explicitly executed in CI | `ci.yml` ran `pytest tests -rs -q` inside RLS step without explicit auth test output. | Added explicit `pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py -v -rs` followed by `pytest tests -rs -v`. | `.github/workflows/ci.yml` | All 19 auth tests + 26 foundation/RLS tests. | `45/45` passed (`0` skipped, `0` warnings). | Verified on revised push to PR #11. |
+| **IR-02** | Auth provider recreated per request | `get_auth_provider()` constructed a new `AuthProvider` on every call. | Added FastAPI `lifespan` + `app.state` caching in `get_auth_provider(request)` with `Settings` equality check, async `aclose()`, and per-app isolation. | `backend/app/main.py`, `backend/app/auth/dependencies.py`, `backend/app/auth/{provider,supabase_provider,local_test_provider,jwt_verifier}.py` | `test_app_lifespan_scopes_and_isolates_auth_provider` | Passed (`45/45`). | None (stateless workers each hold one app-scoped cache). |
+| **IR-03** | JWKS cooldown absent during outage | Cooldown only checked when `cache_valid` was `True`; cold/expired cache allowed sequential retries. | Applied `_in_cooldown(now)` backoff to cold/expired cache states; never accept expired keys; preserve `503`. | `backend/app/auth/jwt_verifier.py` | `test_jwks_outage_backoff_and_no_expired_key_fallback` | Passed (`45/45`). | None. |
+| **IR-04** | Signing-key selection too permissive | Allowed missing `kid`, duplicate `kid`s, any EC curve, any RSA size, and did not reject private JWK fields. | Require `kid` header; reject duplicate `kid`s, private JWK params (`d`,`p`,`q`,...), non-`sig`/`verify` keys, non-`P-256` EC, non-`Ed25519`/`Ed448` OKP, and RSA `< 2048` bits. | `backend/app/auth/jwt_verifier.py` | `test_jwks_rejects_duplicate_private_weak_and_wrong_curve_keys`, missing-`kid` check in `test_auth_jwt.py` | Passed (`45/45`). | None. |
+| **IR-05** | HTTP response bounds & decompression safety | Decoded-byte cap lacked `Accept-Encoding: identity` enforcement and overall request deadline. | Send `Accept-Encoding: identity`, reject non-`identity` `Content-Encoding`, validate `Content-Length`, and wrap HTTP+stream read in `asyncio.timeout(timeout_seconds)`. | `backend/app/auth/jwt_verifier.py`, `backend/app/auth/supabase_provider.py` | `test_http_transport_rejects_compressed_bad_length_slow_stream_and_origin_mismatch` | Passed (`45/45`). | None. |
+| **IR-06** | JWT claim edge-case coverage & TTL | `sub`/`session_id` lacked UUID check for Supabase; boolean/non-finite timestamps unhandled; `630s` allowed via skew. | Validate Supabase `sub`/`session_id` as UUIDs; reject `bool`/non-finite/out-of-range timestamps, `crit` headers; enforce `exp - iat <= 600s` independently of `30s` skew. | `backend/app/auth/jwt_verifier.py` | `test_rejects_non_uuid_and_invalid_timestamp_claims`, `610s` TTL & `crit` checks | Passed (`45/45`). | Verified claims remain cryptographic identity only (not an authorized app session). |
+| **IR-07** | Supabase endpoint & subject binding | `SupabaseAuthProvider` lacked `apikey` header, JWKS/issuer origin check, and `expected_subject` binding. | Added `AUTH_SUPABASE_PUBLISHABLE_KEY` (`apikey` header), `jwks_url` origin == `issuer` origin check, and mandatory cryptographic subject binding in `fetch_verified_user_state()`. | `backend/app/core/config.py`, `backend/app/auth/{provider,supabase_provider,local_test_provider,dependencies}.py` | `test_http_transport_rejects_compressed_bad_length_slow_stream_and_origin_mismatch` | Passed (`47/47`). | Mocked contract tests only; live Supabase integration remains deferred gate. |
+
+---
+
+## `FR-01`–`FR-04` Final Targeted Corrections Matrix
+
+| ID | Finding | Root Cause | Implementation Correction | Affected Files | Added / Updated Tests | Local Result |
+|---|---|---|---|---|---|---|
+| **FR-01** | Authoritative email confirmation | `fetch_verified_user_state()` fell back from `email_confirmed_at` to `confirmed_at`. | Removed `confirmed_at` fallback; require valid `email_confirmed_at` ISO timestamp only. | `backend/app/auth/supabase_provider.py` | `test_email_confirmation_rejects_confirmed_at_fallback_and_malformed_dates` | Passed (`47/47`). |
+| **FR-02** | Mandatory verified identity binding | `expected_subject` was optional in `fetch_verified_user_state()`. | Removed optional parameter; `fetch_verified_user_state(access_token)` cryptographically verifies `access_token` internally and enforces `payload["id"] == claims.subject`. | `backend/app/auth/{provider,supabase_provider,local_test_provider}.py` | `test_http_transport_rejects_compressed_bad_length_slow_stream_and_origin_mismatch`, `test_supabase_provider_user_state_and_logout` | Passed (`47/47`). |
+| **FR-03** | Logout HTTP resource protection | `revoke_provider_session()` used unbounded `client.post()` instead of bounded streaming. | Switched to `client.stream("POST", ...)` + `read_bounded_bytes()` + `asyncio.timeout()` + `Accept-Encoding: identity`, returning `False` safely without token leakage. | `backend/app/auth/jwt_verifier.py`, `backend/app/auth/supabase_provider.py` | `test_logout_enforces_bounded_streaming_timeout_and_compression_checks` | Passed (`47/47`). |
+| **FR-04** | Authentication provider lifecycle | `get_auth_provider()` could replace `app.state.auth_provider` when settings differed without closing old provider. | Made lifespan `auth_provider` immutable per application lifespan; `get_auth_provider()` fails closed (`AuthConfigurationError`) on config mismatch and closes provider on shutdown. | `backend/app/auth/dependencies.py` | `test_app_lifespan_scopes_isolates_fails_on_config_change_and_closes` | Passed (`47/47`). |

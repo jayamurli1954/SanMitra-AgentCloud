@@ -1,5 +1,4 @@
-# Proposed development/test pins. Review and approve before installation.
+# Development/test pins (httpx2==2.18.1 is provided via -r requirements.txt).
 -r requirements.txt
-httpx==0.29.0
 pytest==9.2.0
 pip-audit==2.10.1
