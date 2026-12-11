@@ -3,7 +3,7 @@
 body { margin: 0; min-width: 320px; min-height: 100vh; }
 .shell { max-width: 1120px; min-height: 100vh; margin: 0 auto; padding: 40px 32px 24px; display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 12px; }
-.brand-mark { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #e0f0eb; color: #16745d; font-size: 21px; font-weight: 750; }
+.brand-logo { width: 104px; height: 104px; object-fit: contain; border-radius: 16px; background: #fff; }
 .brand h1 { margin: 0; color: #102b3f; font-size: 18px; letter-spacing: -.03em; }
 .eyebrow { margin: 0 0 4px; color: #438c7a; font-size: 10px; font-weight: 750; letter-spacing: .16em; }
 .welcome { width: min(100%, 680px); margin: auto; padding: 56px 0 80px; }

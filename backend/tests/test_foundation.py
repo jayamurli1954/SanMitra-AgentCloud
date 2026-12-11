@@ -3,6 +3,7 @@ import logging
 
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -66,5 +67,29 @@ def test_unexpected_error_returns_generic_response_and_safe_structured_log(caplo
     event = json.loads(caplog.records[0].message.removeprefix("unhandled_request "))
     assert event == {
         "route_template": "/api/items/{item_id}",
+        "error_category": "RuntimeError",
+    }
+
+def test_partial_response_failure_is_not_marked_complete(caplog) -> None:
+    application = FastAPI()
+    application.add_middleware(SafeErrorMiddleware)
+
+    @application.get("/api/reports/{report_id}")
+    async def partial_report(report_id: str) -> StreamingResponse:
+        async def chunks():
+            yield b'{"status":"partial"'
+            raise RuntimeError("sensitive financial report payload")
+
+        return StreamingResponse(chunks(), media_type="application/json")
+
+    with caplog.at_level(logging.ERROR, logger="agentcloud"):
+        with pytest.raises(RuntimeError, match="Response failed after start"):
+            TestClient(application).get("/api/reports/customer-secret-id")
+
+    assert "sensitive financial report payload" not in caplog.text
+    assert "customer-secret-id" not in caplog.text
+    event = json.loads(caplog.records[0].message.removeprefix("unhandled_request "))
+    assert event == {
+        "route_template": "/api/reports/{report_id}",
         "error_category": "RuntimeError",
     }

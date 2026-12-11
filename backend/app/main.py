@@ -54,7 +54,8 @@ class SafeErrorMiddleware:
                 )
                 await response(scope, receive, send)
             elif not response_completed:
-                await send({"type": "http.response.body", "body": b"", "more_body": False})
+                # Let the server terminate the failed stream; never synthesize a successful end-of-body.
+                raise RuntimeError("Response failed after start.") from None
 
 
 def create_app() -> FastAPI:

@@ -1,9 +1,9 @@
 # Phase 3A Dependency Review and Approval Request
 
 **Reviewed:** 10 December 2026
-**Status:** Proposed candidates only; installation and security approval remain open.
+**Status:** Founder-approved for controlled development verification on 11 December 2026; not approved for production.
 
-No packages were installed or upgraded for this review. No lockfiles were generated. Package metadata and upstream release/advisory pages were reviewed as a point-in-time check; this is not a resolved dependency-tree audit, compatibility test, or security sign-off.
+Before approval, no packages were installed and no locks were generated. The controlled verification results after approval are recorded below; they are compatibility and advisory evidence, not production security sign-off.
 
 ## Recommendation
 
@@ -27,12 +27,12 @@ FastAPI 0.166.0 was published on 9 December, after the existing 0.165.2 pin. Its
 | `@types/react` | 19.3.3 | Retain; npm lists a TypeScript 7.0 compatibility tag. |
 | `@types/react-dom` | 19.3.0 | Retain provisionally; check its peer/type compatibility with the React types at install time. |
 | `@vitejs/plugin-react` | 6.3.1 | Retain provisionally. This release is recent; validate its Vite peer range and plugin behavior with the pinned toolchain. |
-| TypeScript | 7.0.2 | Retain provisionally; current stable tag in the reviewed npm listing. Type checking has not run. |
+| TypeScript | 7.0.2 | Retain provisionally; current stable tag in the reviewed npm listing. Type checking passed in the controlled local build. |
 | Vite | **8.4.2** | Update the 8.4.1 manifest pin before install. 8.4.2 is the upstream 8 Dec release. It includes dependency updates and bug fixes. A critical Vite advisory affects earlier release ranges; 8.4.2 is outside the published affected ranges. A separate beta-only advisory affected 8.4.0-beta.1, not this stable pin. |
 
 ## Database driver
 
-Use the synchronous Psycopg 3 SQLAlchemy dialect, explicitly written as `postgresql+psycopg://` in `DATABASE_URL`. It aligns with the synchronous SQLAlchemy engine and Alembic scaffold. SQLAlchemy does not bundle a PostgreSQL DBAPI driver. Driver installation and an actual PostgreSQL compatibility run remain pending separate package approval; no database endpoint was contacted. Do not silently fall back to SQLite outside `development` or `test`.
+Use the synchronous Psycopg 3 SQLAlchemy dialect, explicitly written as `postgresql+psycopg://` in `DATABASE_URL`. It aligns with the synchronous SQLAlchemy engine and Alembic scaffold. SQLAlchemy does not bundle a PostgreSQL DBAPI driver. Driver import and dialect construction passed in the controlled local run; no database endpoint was contacted, and actual PostgreSQL compatibility remains unverified. Do not silently fall back to SQLite outside `development` or `test`.
 
 ## Advisory and provenance findings
 
@@ -67,3 +67,20 @@ The YAML environment reference alone is not an approval boundary. Required revie
 - [pip-audit 2.10.1 on PyPI](https://pypi.org/project/pip-audit/2.10.1/), [uv pip compile](https://docs.astral.sh/uv/pip/compile/)
 - [React 19.3.1 on npm](https://www.npmjs.com/package/react), [React types on npm](https://www.npmjs.com/package/@types/react), [React Vite plugin on npm](https://www.npmjs.com/package/@vitejs/plugin-react), [TypeScript on npm](https://www.npmjs.com/package/typescript)
 - [Vite 8.4.2 upstream release](https://github.com/vitejs/vite/releases/tag/v8.4.2), [Vite advisories](https://github.com/vitejs/vite/security/advisories), [GHSA-qppr-rxr4-jjq2](https://github.com/advisories/GHSA-qppr-rxr4-jjq2)
+
+## Controlled verification results — 11 December 2026
+
+Founder approval covers the exact direct package set above for isolated development verification only. No packages were substituted, no production deployment was approved, and Phase 3B remains unauthorized.
+
+- Python 3.11.9 environment was created at ignored `backend/.venv`; the runtime and development lockfiles were installed with enforced hashes. Runtime lock: 21 entries, SHA-256 `F3145DA9BC0C3B1DC4A545F400B20C6BE1D9AC6E41C98AB63D506E4E00179183`. Development lock: 54 entries, SHA-256 `D55BF9B81957BCA984F808BB558F161C87A85369CB5401BB221EA74064F5CB01`.
+- `frontend/package-lock.json` is lockfile v3 with 70 package records and SHA-256 `9DDD9B714DFB56B14B1838BF5EB6A2A900AB91A37A5C9043CBA306B9EB360597`.
+- Environment versions: Windows NT 10.0.26300.0, Python 3.11.9, Node.js 24.12.0, npm 11.6.2, uv 0.9.18.
+- All direct packages resolved to the exact approved pins. Full resolved versions and hashes are in the three lockfiles.
+- `pip-audit` found no known vulnerabilities in either lock. `npm audit --audit-level=high` found no vulnerabilities. `npm audit signatures` verified 25 npm registry signatures and 14 package attestations.
+- Lock inspection found the optional `fsevents` 2.3.3 package as the only npm package declaring an install script. Local `npm ci` used `--ignore-scripts`; TypeScript and Vite production build passed without lifecycle scripts.
+- Backend tests: 8 passed with one Starlette warning that its HTTPX TestClient integration is deprecated in favor of `httpx2`. No package substitution was made. Phase 2 synthetic regression tests: 21 passed using already-installed global dependencies; no Phase 2 dependencies were added.
+- Browser/API, live Uvicorn, Psycopg and Alembic results are detailed in `04_Phase_3A_Implementation_Report.md`.
+
+## GitHub Environment configuration required before workflow dispatch
+
+The GitHub connector cannot read the repository Environments endpoint, so this review did not verify `dependency-installation` protection. A repository administrator should open [SanMitra-AgentCloud Environments](https://github.com/jayamurli1954/SanMitra-AgentCloud/settings/environments), create or select `dependency-installation`, configure required reviewers, and restrict allowed deployment branches to `phase3a/foundation-corrections` (and `main` only if needed). If required reviewers are unavailable for the repository plan/visibility, report that limitation; do not purchase an upgrade or bypass the control. Do not dispatch the dependency workflow until this configuration is confirmed.
