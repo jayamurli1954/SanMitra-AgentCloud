@@ -1,0 +1,26 @@
+# Proposed Architecture Decision Records (Phase 3B.2A)
+
+**Status:** Proposed (Pending Independent Review & Founder Approval)
+**Date:** 11 December 2026
+
+---
+
+## ADR-013: Direct Client SDK Authentication with Backend Session Endpoints
+- **Context:** Phase 3B.0 (`05_API_and_Frontend_Contracts.md`) and the preliminary 3B.2 blueprint differed on whether FastAPI proxies `/register`/`/login`/`/password/*`.
+- **Decision:** Use Supabase Auth client SDK directly for signup, login, email verification, refresh, and password recovery; FastAPI exposes `/api/v1/auth/{session,me,logout,logout-all}` behind `AuthProvider` JWKS verification.
+- **Consequences:** User passwords never traverse FastAPI; native Supabase rate-limiting/CAPTCHA apply at `/auth/v1/*`; switching providers later requires updating only the thin frontend SDK adapter and `AuthProvider` implementation.
+
+## ADR-014: PostgreSQL `auth_sessions` Registry for Immediate Revocation (`IS-03`)
+- **Context:** Supabase `signOut()` revokes refresh tokens, leaving issued asymmetric JWTs valid until `exp`.
+- **Decision:** Add `public.auth_sessions` (in Phase 3B.2D) with `FORCE RLS`, keyed by `(auth_provider, provider_session_id)`, checked fail-closed on every protected request.
+- **Consequences:** Immediate single-session and all-session logout enforcement before `exp`, zero per-request network calls to Supabase Auth, and deterministic testability in CI.
+
+## ADR-015: Fail-Closed Email Collision Handling in Identity Synchronisation
+- **Context:** `users` enforces both `uq_users_provider_subject` and `uq_users_email_lower`.
+- **Decision:** Never auto-merge accounts by email alone; catch `uq_users_email_lower` violations during `upsert_identity_user()` and return `409 Conflict`.
+- **Consequences:** Prevents email-based pre-hijacking/account takeover across providers.
+
+## ADR-016: Ephemeral Asymmetric Keypairs (`LocalTestAuthProvider`) for CI & Dev Testing
+- **Context:** Phase 3B.2B–3B.2F must run without Supabase provisioning or external network calls in Linux CI.
+- **Decision:** Implement `LocalTestAuthProvider` using ephemeral in-memory ES256/RS256 keypairs and mock JWKS in tests.
+- **Consequences:** Zero-cost (`₹0`), deterministic, offline-capable security testing of signature verification, `kid` rotation, `iss`/`aud`/`exp`/`nbf`, and `IS-03` revocation.
