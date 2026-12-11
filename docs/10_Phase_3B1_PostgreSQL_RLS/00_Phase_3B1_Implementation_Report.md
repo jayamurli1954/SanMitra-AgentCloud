@@ -69,8 +69,10 @@ Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (
    ```powershell
    powershell -ExecutionPolicy Bypass -File D:\SanMitra-AgentCloud\backend\scripts\configure_local_env.ps1
    ```
-   - Uses masked `Read-Host -AsSecureString` prompts (zero CLI password args or shell history), refuses to overwrite an existing `backend/.env` without explicit `y` confirmation, and attempts to restrict NTFS file permissions to the current Windows user (warning if elevation is needed to strip inherited `D:\` ACLs).
-   - `backend/.env` is excluded from Git (`.gitignore:2:.env`), but stores plaintext local development credentials and currently inherits `D:\` NTFS permissions (`BUILTIN\Users:(I)(RX)`, `Authenticated Users:(I)(M)` — non-elevated `icacls` cannot strip inherited ACLs); restrict via an elevated prompt if the workstation is shared. Production requires a dedicated secret manager.
+   - Uses masked `Read-Host -AsSecureString` prompts (zero CLI password args or shell history), rejects blank passwords, and refuses to overwrite an existing `backend/.env` without explicit `y` confirmation.
+   - Stages an empty temporary file, strips inherited NTFS ACLs (`/inheritance:r`), grants `(F)` exclusively to the current Windows user, `NT AUTHORITY\SYSTEM`, and `BUILTIN\Administrators`, and verifies `AreAccessRulesProtected` + absence of broad principals (`Authenticated Users`, `BUILTIN\Users`, `Everyone`) **before** writing any credentials to disk.
+   - Fails closed (`exit 1`) without modifying any existing valid `backend/.env` if ACL enforcement or verification fails.
+   - `backend/.env` is excluded from Git (`.gitignore:2:.env`) and has been secured on the local development workstation with `AreAccessRulesProtected : True` and explicit `(F)` access limited to `BUILTIN\Administrators`, `NT AUTHORITY\SYSTEM`, and `DESKTOP-47ETMK8\Muralidhar` (zero inherited or broad-group ACEs). Local `backend/.env` remains development-only; production requires a dedicated secret manager.
 
 4. **Run migrations and tests using the designated migrator/test connections:**
    - **Development database (`agentcloud_dev`, non-destructive):** Set `AGENTCLOUD_ENV=development` and `DATABASE_URL` to `MIGRATION_DATABASE_URL` (`agentcloud_migrator` on `agentcloud_dev`), then run `python -m alembic upgrade head`.
@@ -87,11 +89,12 @@ Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (
 |---|---|---|
 | Python syntax (`compileall`) | **Passed** | Windows & Linux CI |
 | Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Windows & Linux CI (1 `StarletteDeprecationWarning`) |
-| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (`2.36s`; isolated synthetic PoC evidence) |
-| Linux CI `postgres:16` (`SR-01`–`SR-07`, `FR-01`–`FR-04`, roundtrip) | **Passed (26/26, 0 skipped)** | Run `48768150881` (`python-syntax` 8s + `postgres-rls-integration` 52s) |
-| Local Windows PostgreSQL `16.11` preflight & roles | **Passed** | All 6 role/DB connections OK; `agentcloud_dev`/`agentcloud_test` owned by `agentcloud_migrator`; `PUBLIC` `CONNECT` revoked |
-| Local Alembic migrations (`agentcloud_dev` & `agentcloud_test`) | **Passed** | `agentcloud_dev` at `20261211_0002 (head)`; `agentcloud_test` `upgrade -> downgrade base -> upgrade head` clean |
-| Local Windows PostgreSQL `16.11` backend suite | **Passed (26/26, 0 skipped)** | `26 passed, 1 warning in 9.62s` (`backend/.env` gitignored) |
+| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (`2.48s`; isolated synthetic PoC evidence) |
+| Linux CI `postgres:16` (`SR-01`–`SR-07`, `FR-01`–`FR-04`, roundtrip) | **Passed (26/26, 0 skipped)** | Latest pushed commit verified in `.github/workflows/ci.yml` (`python-syntax` + `postgres-rls-integration`) |
+| Local Windows PostgreSQL `16.11` preflight & roles | **Passed** | All 6 role/DB connections OK; `agentcloud_dev`/`agentcloud_test` owned by `agentcloud_migrator`; `PUBLIC` `CONNECT` revoked; `agentcloud_security_definer` owns 0 tables |
+| Local Alembic migrations (`agentcloud_dev` & `agentcloud_test`) | **Passed** | `agentcloud_dev` and `agentcloud_test` both at `20261211_0002 (head)` |
+| Local Windows PostgreSQL `16.11` backend suite (`backend/.venv`) | **Passed (26/26, 0 skipped)** | `26 passed, 1 warning in 10.91s` (`StarletteDeprecationWarning` on `TestClient` only) |
+| Local `backend/.env` NTFS ACL & config load | **Passed** | `AreAccessRulesProtected : True`; `(F)` for `BUILTIN\Administrators`, `NT AUTHORITY\SYSTEM`, `DESKTOP-47ETMK8\Muralidhar` only; `get_settings()` loads cleanly without printing secrets |
 | Legacy DB boundary check (read-only) | **Recorded (Untouched)** | `mitrabooks_db`, `sanmitra`, `sanmitra_restore_drill_20260717t172215z`, `postgres`, `template0`, `template1` untouched; note legacy DBs retain PostgreSQL default `PUBLIC` `CONNECT = True` (no changes made) |
 | Phase 3B.2 (Supabase Auth, JWT, `IS-03`, `SR-07` caller enforcement) | **Pending** | Not started |
 

@@ -2,8 +2,9 @@
 .SYNOPSIS
     Securely create gitignored backend/.env using masked interactive password prompts.
     Refuses to overwrite an existing backend/.env without explicit confirmation,
-    URL-encodes passwords for SQLAlchemy/psycopg compatibility, restricts NTFS ACLs
-    to the current user, and never prints secrets.
+    URL-encodes passwords for SQLAlchemy/psycopg compatibility, enforces restricted
+    NTFS ACLs (current user, SYSTEM, Administrators only; inheritance disabled),
+    and fails closed without leaving an insecure file or printing secrets.
 #>
 [CmdletBinding()]
 param(
@@ -34,11 +35,49 @@ function Read-PlainSecret([string]$Prompt) {
     }
 }
 
+function Test-RestrictedEnvAcl([string]$TargetPath) {
+    $acl = Get-Acl -Path $TargetPath
+    if (-not $acl.AreAccessRulesProtected) {
+        return $false
+    }
+    $disallowed = @("NT AUTHORITY\Authenticated Users", "BUILTIN\Users", "Everyone")
+    foreach ($rule in $acl.Access) {
+        if ($rule.IsInherited) {
+            return $false
+        }
+        $id = $rule.IdentityReference.Value
+        if ($disallowed -contains $id) {
+            return $false
+        }
+    }
+    return $true
+}
+
 $migratorPw = Read-PlainSecret "Enter password for 'agentcloud_migrator'"
 $appPw = Read-PlainSecret "Enter password for 'agentcloud_app'"
 $authSyncPw = Read-PlainSecret "Enter password for 'agentcloud_auth_sync'"
 
+if ([string]::IsNullOrWhiteSpace($migratorPw) -or
+    [string]::IsNullOrWhiteSpace($appPw) -or
+    [string]::IsNullOrWhiteSpace($authSyncPw)) {
+    Write-Error "SECURITY FAILURE: All three database passwords are required. Aborted without writing backend/.env."
+    exit 1
+}
+
+$tempPath = Join-Path $backendDir (".env.tmp." + [guid]::NewGuid().ToString("N"))
+
 try {
+    # Create an empty temp file and lock down its NTFS ACLs BEFORE writing any secrets.
+    [System.IO.File]::WriteAllBytes($tempPath, [byte[]]@())
+
+    $currentPrincipal = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    & icacls $tempPath /inheritance:r /grant:r "${currentPrincipal}:(F)" "NT AUTHORITY\SYSTEM:(F)" "BUILTIN\Administrators:(F)" *> $null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-RestrictedEnvAcl -TargetPath $tempPath)) {
+        Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
+        Write-Error "SECURITY FAILURE: Could not enforce restricted NTFS ACLs before writing credentials. Existing backend/.env (if any) was left untouched."
+        exit 1
+    }
+
     $mEsc = [uri]::EscapeDataString($migratorPw)
     $aEsc = [uri]::EscapeDataString($appPw)
     $sEsc = [uri]::EscapeDataString($authSyncPw)
@@ -54,19 +93,26 @@ POSTGRES_TEST_APP_URL=postgresql+psycopg://agentcloud_app:${aEsc}@127.0.0.1:5432
 POSTGRES_TEST_AUTH_SYNC_URL=postgresql+psycopg://agentcloud_auth_sync:${sEsc}@127.0.0.1:5432/agentcloud_test
 "@
 
-    [System.IO.File]::WriteAllText($envPath, $content, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($tempPath, $content, (New-Object System.Text.UTF8Encoding($false)))
 
-    # Attempt to restrict local NTFS permissions on backend/.env to the current Windows user.
-    & icacls $envPath /inheritance:r /grant:r "$($env:USERNAME):(F)" *> $null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "Wrote gitignored $envPath (NTFS ACL restricted to $($env:USERNAME)) without printing secrets." -ForegroundColor Green
+    if (-not (Test-RestrictedEnvAcl -TargetPath $tempPath)) {
+        Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
+        Write-Error "SECURITY FAILURE: NTFS ACL verification failed on staged file. Existing backend/.env (if any) was left untouched."
+        exit 1
     }
-    else {
-        Write-Host "Wrote gitignored $envPath without printing secrets." -ForegroundColor Green
-        Write-Warning "Could not strip inherited NTFS ACLs on $envPath without elevated privileges; restrict access via an elevated prompt if this machine is shared."
+
+    Move-Item -Path $tempPath -Destination $envPath -Force
+    if (-not (Test-RestrictedEnvAcl -TargetPath $envPath)) {
+        Write-Error "SECURITY FAILURE: Post-move NTFS ACL verification failed on backend/.env. Restrict permissions immediately via elevated icacls."
+        exit 1
     }
+
+    Write-Host "Wrote gitignored $envPath with restricted NTFS ACLs ($currentPrincipal, SYSTEM, Administrators only; inheritance disabled) without printing secrets." -ForegroundColor Green
 }
 finally {
+    if (Test-Path $tempPath) {
+        Remove-Item -Path $tempPath -Force -ErrorAction SilentlyContinue
+    }
     $migratorPw = $null
     $appPw = $null
     $authSyncPw = $null
