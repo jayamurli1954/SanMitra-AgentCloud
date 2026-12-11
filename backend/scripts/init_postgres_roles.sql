@@ -1,30 +1,18 @@
 -- Idempotent role and database provisioning for SanMitra AgentCloud (PostgreSQL 16).
 -- Run once as a PostgreSQL administrator (superuser) during environment setup.
--- Replace placeholder passwords via psql -v or secure local environment before running.
+-- Pass passwords via psql -v migrator_password=... -v app_password=... before running.
 
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_migrator') THEN
-        CREATE ROLE agentcloud_migrator
-            LOGIN
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOBYPASSRLS
-            PASSWORD :'migrator_password';
-    END IF;
+SELECT format(
+    'CREATE ROLE agentcloud_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L',
+    :'migrator_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_migrator')\gexec
 
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_app') THEN
-        CREATE ROLE agentcloud_app
-            LOGIN
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOBYPASSRLS
-            PASSWORD :'app_password';
-    END IF;
-END
-$$;
+SELECT format(
+    'CREATE ROLE agentcloud_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L',
+    :'app_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_app')\gexec
 
 SELECT 'CREATE DATABASE agentcloud_dev OWNER agentcloud_migrator'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'agentcloud_dev')\gexec
