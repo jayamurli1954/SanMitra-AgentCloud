@@ -1,7 +1,8 @@
 # Phase 3B.1 Implementation Report — PostgreSQL Schema, RLS, and Linux CI
 
-**Status:** **Local & Linux CI Acceptance Evidence Complete — Ready for Final Review (PR #7 Unmerged)**
-**Branch:** `phase3b/postgresql-rls-foundation` (Draft PR #7)
+**Status:** **Completed & Merged (PR #7 merged into `main` at `814dcd8a3c4e657a40624f18f140ba5fbb7f99c1`)**
+**Branch:** `phase3b/postgresql-rls-foundation` (PR #7, merged; final implementation SHA `e12086abb8b066d883772a4c720912d7280b5917`)
+**Linux CI Run:** `48771692017` (`python-syntax` Passed in 6s; `postgres-rls-integration` Passed in 1m12s)
 **Baseline `main` Commit:** `10d91857163dbfbe1a609f27fd3f096f3fcd3e7e` (Phase 3B.0 closed)
 **Date:** 11 December 2026
 

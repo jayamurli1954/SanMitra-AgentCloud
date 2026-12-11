@@ -1,6 +1,6 @@
 # SanMitra AgentCloud Plans
 
-Phase 0–2, Phase 3A, and Phase 3B.0 are complete. **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI)** is the only currently authorized implementation subphase. Subsequent subphases (3B.2–3B.6) and Phases 3C–4 remain separately gated by independent review and founder approval.
+Phase 0–2, Phase 3A, Phase 3B.0, and **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI)** are complete and merged. **Phase 3B.2 (Authentication and sessions)** is the next phase, pending separate independent review and founder authorization. Subsequent subphases (3B.2–3B.6) and Phases 3C–4 remain separately gated.
 
 | Phase | Objective | Status / exit gate |
 |---|---|---|
@@ -8,9 +8,9 @@ Phase 0–2, Phase 3A, and Phase 3B.0 are complete. **Phase 3B.1 (PostgreSQL sch
 | 1 | Product requirements and architecture planning | Complete; PR #1 merged |
 | 2 | Targeted reuse validation and synthetic PoC | Complete as PoC; PR #2 merged; not production readiness |
 | 3A | Application foundation and engineering architecture | Complete and technically accepted (not production readiness); PR #3 merged at `fa9aae94`, PR #4 merged at `4ad47a2a`, Linux dependency CI run `48738291793` passed 7/7 checks, PR #5 merged |
-| 3B.0 | Phase 3B architecture, threat model, and decision register | Complete and formally closed (PR #6; `DR-01`–`DR-08` approved, `AC-01`–`AC-08` addressed, `IS-01`–`IS-05` carried forward) |
-| 3B.1 | PostgreSQL schema, migrations, RLS, and Linux CI `postgres:16` | **Authorized** (no Supabase Auth, frontend, or billing) |
-| 3B.2–3B.6 | Auth/sessions, workspaces/RBAC, catalogue/entitlements, frontend, acceptance | Pending separate authorization |
+| 3B.0 | Phase 3B architecture, threat model, and decision register | Complete and formally closed (PR #6 merged at `10d91857`; `DR-01`–`DR-08` approved, `AC-01`–`AC-08` addressed, `IS-01`–`IS-05` carried forward) |
+| 3B.1 | PostgreSQL schema, migrations, RLS, and Linux CI `postgres:16` | Complete and merged (PR #7 merged at `814dcd8a`, commit `e12086a`, Linux CI run `48771692017` passed 2/2; 26/26 backend tests + 21/21 Phase 2 tests; not production readiness) |
+| 3B.2–3B.6 | Auth/sessions, workspaces/RBAC, catalogue/entitlements, frontend, acceptance | Pending separate authorization (`IS-03`, `IS-04`, `IS-05`, `SR-07` carried forward) |
 | 3C | Secure workbook ingestion | Pending separate authorization; must close Phase 2 ingestion security requirements |
 | 3D | Financial intelligence and Business Brief | Pending separate authorization; must close Phase 2 financial classification and reconciliation requirements |
 | 3E | Customer dashboard and reports | Pending separate authorization |
