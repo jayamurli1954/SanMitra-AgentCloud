@@ -92,9 +92,9 @@ def upgrade() -> None:
         $$;
         """
     )
-    op.execute("ALTER FUNCTION public.is_active_workspace_member(uuid) OWNER TO agentcloud_security_definer")
     op.execute("REVOKE ALL ON FUNCTION public.is_active_workspace_member(uuid) FROM PUBLIC")
     op.execute("GRANT EXECUTE ON FUNCTION public.is_active_workspace_member(uuid) TO agentcloud_app")
+    op.execute("ALTER FUNCTION public.is_active_workspace_member(uuid) OWNER TO agentcloud_security_definer")
 
     # users policies
     op.execute(
@@ -335,13 +335,13 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "ALTER FUNCTION public.upsert_identity_user(text, text, text, text, boolean) OWNER TO agentcloud_security_definer"
-    )
-    op.execute(
         "REVOKE ALL ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) FROM PUBLIC"
     )
     op.execute(
         "GRANT EXECUTE ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) TO agentcloud_app"
+    )
+    op.execute(
+        "ALTER FUNCTION public.upsert_identity_user(text, text, text, text, boolean) OWNER TO agentcloud_security_definer"
     )
 
     op.execute(
@@ -429,13 +429,13 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "ALTER FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) OWNER TO agentcloud_security_definer"
-    )
-    op.execute(
         "REVOKE ALL ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) FROM PUBLIC"
     )
     op.execute(
         "GRANT EXECUTE ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) TO agentcloud_app"
+    )
+    op.execute(
+        "ALTER FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) OWNER TO agentcloud_security_definer"
     )
     op.execute("REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer")
 
