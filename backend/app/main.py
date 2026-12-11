@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_auth_settings
 
 logger = logging.getLogger("agentcloud")
 
@@ -60,6 +60,7 @@ class SafeErrorMiddleware:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_auth_settings(settings)
     application = FastAPI(title=settings.app_name, version="0.1.0")
     application.add_middleware(SafeErrorMiddleware)
     application.include_router(health_router, prefix="/api")

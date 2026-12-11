@@ -1,7 +1,10 @@
-# Proposed Phase 3A runtime pins. Review and approve before installation.
+# Phase 3A/3B.2B runtime pins.
 alembic==1.20.1
 fastapi==0.165.2
 SQLAlchemy==2.1.10
 uvicorn==0.56.0
-# Proposed local PostgreSQL dialect smoke-test driver; no external DB connection.
+# Local/CI PostgreSQL driver.
 psycopg[binary]==3.3.10
+# Phase 3B.2B authentication foundation (approved Option A).
+PyJWT[crypto]==2.15.1
+httpx2==2.18.1
