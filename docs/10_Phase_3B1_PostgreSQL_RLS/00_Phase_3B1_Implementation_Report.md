@@ -31,31 +31,42 @@ Phase 3B.1 implements the PostgreSQL 16 database schema, Alembic migrations, lea
 | Role | Attributes | Effective Table / Function Privileges | Purpose |
 |---|---|---|---|
 | `agentcloud_migrator` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS` | Owner of all 6 tables; member of `agentcloud_security_definer` (`INHERIT FALSE, SET TRUE`) for ownership transfer only | Runs Alembic migrations only (`MIGRATION_DATABASE_URL`) |
-| `agentcloud_security_definer` | `NOLOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `users`: `SELECT, INSERT, UPDATE`; `workspaces`: `SELECT, INSERT`; `workspace_memberships`: `SELECT, INSERT`; `audit_events`: `INSERT` | Least-privilege owner of `is_active_workspace_member()`, `upsert_identity_user()`, `create_workspace_with_owner()` |
-| `agentcloud_app` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `agent_catalogue`: `SELECT`<br>`users`: `SELECT`, `UPDATE (full_name, updated_at)`<br>`workspaces`: `SELECT`, `UPDATE (name, fy_start_month, timezone, locale, updated_at)`<br>`workspace_memberships`: `SELECT` only<br>`agent_entitlements`: `SELECT` only<br>`audit_events`: `SELECT, INSERT` (user-scoped only; no `UPDATE`/`DELETE`/`TRUNCATE`) | FastAPI runtime & integration test role (`DATABASE_URL`) |
+| `agentcloud_security_definer` | `NOLOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `users`: `SELECT, INSERT, UPDATE`; `workspaces`: `SELECT, INSERT`; `workspace_memberships`: `SELECT, INSERT`; `audit_events`: `INSERT` | Least-privilege owner of all 5 `SECURITY DEFINER` functions |
+| `agentcloud_auth_sync` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | **Zero** direct table privileges; `EXECUTE` on `upsert_identity_user()` only | Reserved for Phase 3B.2 verified JWT auth sync (`FR-01`) |
+| `agentcloud_app` | `LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, **owns 0 tables** | `agent_catalogue`: `SELECT`<br>`users`: `SELECT`, `UPDATE (full_name, updated_at)`<br>`workspaces`: `SELECT`, `UPDATE (name, fy_start_month, timezone, locale, updated_at)` (Owner-only via RLS)<br>`workspace_memberships`: `SELECT` only<br>`agent_entitlements`: `SELECT` only<br>`audit_events`: `SELECT, INSERT` (user-scoped only; no `UPDATE`/`DELETE`/`TRUNCATE`) | FastAPI runtime & integration test role (`DATABASE_URL`) |
 
 ---
 
 ## 4. SECURITY DEFINER Function & RLS Inventory
 
 - `public.is_active_workspace_member(uuid)` — `STABLE`, `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Verifies active, email-verified user + active membership + active workspace + matching `app.current_user_id` and `app.current_workspace_id`.
-- `public.upsert_identity_user(...)` — `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Never reactivates `suspended`/`deleted` users (`SR-07`). **Phase 3B.2 Gate:** Must be called exclusively by the verified `AuthProvider` service after cryptographic JWT validation.
+- `public.is_active_user_and_workspace(uuid, uuid)` — `STABLE`, `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Enforces active verified user + active workspace on pre-workspace membership discovery (`FR-02`).
+- `public.is_active_workspace_owner(uuid)` — `STABLE`, `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Restricts workspace configuration `UPDATE`s to active `owner` memberships (`FR-03`).
+- `public.upsert_identity_user(...)` — `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Executable **only** by `agentcloud_auth_sync` (`FR-01`); never reactivates `suspended`/`deleted` users (`SR-07`). **Phase 3B.2 Gate:** Must be called exclusively after cryptographic JWT validation.
 - `public.create_workspace_with_owner(...)` — `SECURITY DEFINER`, owner `agentcloud_security_definer`, `SET search_path = pg_catalog, public, pg_temp`. Derives actor strictly from `app.current_user_id` (`IS-04`), creates workspace + `'owner'` membership + sanitized `audit_events` atomically.
-- **Trust Boundary Note:** Transaction-local GUC context (`app.current_user_id`, `app.current_workspace_id`) is trusted server-side context set by FastAPI after authentication; PostgreSQL does not independently cryptographically authenticate the GUC values.
+- **Trust Boundary Note (`FR-04`):** Transaction-local GUC context (`app.current_user_id`, `app.current_workspace_id`) is trusted server-side context set by FastAPI after authentication; PostgreSQL does not independently cryptographically authenticate GUC values. RLS is not a defense against arbitrary SQL execution under a compromised shared runtime credential.
 - **Audit Note:** `audit_events` is append-only via PostgreSQL privilege restriction (`REVOKE UPDATE, DELETE, TRUNCATE`), **not** cryptographically tamper-proof against a DBA/superuser.
 
 ---
 
-## 5. Local Windows PostgreSQL 16 Setup Instructions
+## 5. Local Windows PostgreSQL 16 Setup Instructions (`FR-05`)
 
-Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (`C:\Program Files\PostgreSQL\16\bin\psql.exe`). `backend/scripts/init_postgres_roles.sql` operates **only** on `agentcloud_migrator`, `agentcloud_app`, `agentcloud_security_definer`, `agentcloud_dev`, and `agentcloud_test` (never touches existing SanMitra databases, `pg_hba.conf`, or the `postgres` password).
+Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (`C:\Program Files\PostgreSQL\16\bin\psql.exe`). `backend/scripts/init_postgres_roles.sql` validates role/DB ownership, revokes `PUBLIC` `CONNECT`, and operates **only** on `agentcloud_migrator`, `agentcloud_app`, `agentcloud_auth_sync`, `agentcloud_security_definer`, `agentcloud_dev`, and `agentcloud_test`.
 
-Run interactively in Windows Command Prompt (`cmd.exe`) with your existing `postgres` password:
+1. **Verify `postgres` admin connectivity** in Windows Command Prompt (`cmd.exe`):
+   ```cmd
+   cd /d D:\SanMitra-AgentCloud
+   "C:\Program Files\PostgreSQL\16\bin\psql.exe" -h localhost -p 5432 -U postgres -d postgres -W
+   ```
+   *(Enter your existing `postgres` password interactively, then `\q` to exit.)*
 
-```cmd
-cd /d D:\SanMitra-AgentCloud
-"C:\Program Files\PostgreSQL\16\bin\psql.exe" -h localhost -p 5432 -U postgres -d postgres -W -v ON_ERROR_STOP=1 -v migrator_password="<LOCAL_MIGRATOR_PASSWORD>" -v app_password="<LOCAL_APP_PASSWORD>" -f backend\scripts\init_postgres_roles.sql
-```
+2. **Provision AgentCloud roles and databases securely** (masked interactive prompts, zero CLI password args or shell history):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File D:\SanMitra-AgentCloud\backend\scripts\setup_local_postgres.ps1
+   ```
+
+3. **Run migrations and tests against the disposable `agentcloud_test` database** (never `agentcloud_dev`):
+   Set `AGENTCLOUD_ENV=test`, `DATABASE_URL` (`agentcloud_migrator` on `agentcloud_test`), `POSTGRES_TEST_MIGRATOR_URL`, `POSTGRES_TEST_APP_URL`, and `POSTGRES_TEST_AUTH_SYNC_URL` in your local shell session, then run `python -m alembic upgrade head` and `python -m pytest tests -rs -q` from `backend/`.
 
 ---
 

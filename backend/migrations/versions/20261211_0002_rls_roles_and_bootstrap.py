@@ -16,12 +16,14 @@ depends_on = None
 def upgrade() -> None:
     # Restrict schema creation and table privileges for PUBLIC and runtime roles.
     op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
-    op.execute("GRANT USAGE ON SCHEMA public TO agentcloud_app, agentcloud_security_definer")
+    op.execute(
+        "GRANT USAGE ON SCHEMA public TO agentcloud_app, agentcloud_auth_sync, agentcloud_security_definer"
+    )
     # Temporarily grant CREATE on public to agentcloud_security_definer only for ALTER FUNCTION OWNER TO,
     # then revoke it immediately after ownership transfer.
     op.execute("GRANT CREATE ON SCHEMA public TO agentcloud_security_definer")
     op.execute(
-        "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, agentcloud_app, agentcloud_security_definer"
+        "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, agentcloud_app, agentcloud_auth_sync, agentcloud_security_definer"
     )
 
     # agent_catalogue: read-only reference for runtime role.
@@ -32,8 +34,7 @@ def upgrade() -> None:
     op.execute("GRANT SELECT ON public.users TO agentcloud_app")
     op.execute("GRANT UPDATE (full_name, updated_at) ON public.users TO agentcloud_app")
 
-    # workspaces: runtime role can SELECT/UPDATE active workspace (enforced by membership-aware RLS);
-    # inserts occur exclusively via public.create_workspace_with_owner().
+    # workspaces: runtime role can SELECT active workspace and UPDATE allowed config columns (Owner-only via RLS).
     op.execute("GRANT SELECT, UPDATE (name, fy_start_month, timezone, locale, updated_at) ON public.workspaces TO agentcloud_app")
 
     # SR-03: Owner-only MVP — runtime role has SELECT-only on workspace_memberships.
@@ -64,7 +65,6 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE public.{table} FORCE ROW LEVEL SECURITY")
 
     # SR-02 & SR-05: Membership-aware authorization helper owned by agentcloud_security_definer.
-    # Checks active, email-verified user + active membership + active workspace + matching GUC context.
     op.execute(
         """
         CREATE FUNCTION public.is_active_workspace_member(p_workspace_id uuid)
@@ -95,6 +95,68 @@ def upgrade() -> None:
     op.execute("REVOKE ALL ON FUNCTION public.is_active_workspace_member(uuid) FROM PUBLIC")
     op.execute("GRANT EXECUTE ON FUNCTION public.is_active_workspace_member(uuid) TO agentcloud_app")
     op.execute("ALTER FUNCTION public.is_active_workspace_member(uuid) OWNER TO agentcloud_security_definer")
+
+    # FR-02: Active user + active workspace check for pre-workspace membership discovery.
+    op.execute(
+        """
+        CREATE FUNCTION public.is_active_user_and_workspace(p_user_id uuid, p_workspace_id uuid)
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1
+                  FROM public.users AS u
+                  JOIN public.workspaces AS w ON w.id = p_workspace_id
+                 WHERE u.id = p_user_id
+                   AND u.status = 'active'
+                   AND u.email_verified = true
+                   AND w.id = p_workspace_id
+                   AND w.status = 'active'
+            );
+        $$;
+        """
+    )
+    op.execute("REVOKE ALL ON FUNCTION public.is_active_user_and_workspace(uuid, uuid) FROM PUBLIC")
+    op.execute("GRANT EXECUTE ON FUNCTION public.is_active_user_and_workspace(uuid, uuid) TO agentcloud_app")
+    op.execute(
+        "ALTER FUNCTION public.is_active_user_and_workspace(uuid, uuid) OWNER TO agentcloud_security_definer"
+    )
+
+    # FR-03: Owner-only authorization helper for workspace configuration updates.
+    op.execute(
+        """
+        CREATE FUNCTION public.is_active_workspace_owner(p_workspace_id uuid)
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1
+                  FROM public.users AS u
+                  JOIN public.workspace_memberships AS m ON m.user_id = u.id
+                  JOIN public.workspaces AS w ON w.id = m.workspace_id
+                 WHERE p_workspace_id IS NOT NULL
+                   AND p_workspace_id = NULLIF(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid
+                   AND u.id = NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid
+                   AND u.status = 'active'
+                   AND u.email_verified = true
+                   AND m.workspace_id = p_workspace_id
+                   AND m.status = 'active'
+                   AND m.role = 'owner'
+                   AND w.id = p_workspace_id
+                   AND w.status = 'active'
+            );
+        $$;
+        """
+    )
+    op.execute("REVOKE ALL ON FUNCTION public.is_active_workspace_owner(uuid) FROM PUBLIC")
+    op.execute("GRANT EXECUTE ON FUNCTION public.is_active_workspace_owner(uuid) TO agentcloud_app")
+    op.execute("ALTER FUNCTION public.is_active_workspace_owner(uuid) OWNER TO agentcloud_security_definer")
 
     # users policies
     op.execute(
@@ -137,7 +199,7 @@ def upgrade() -> None:
         """
     )
 
-    # workspaces policies (SR-02 + SR-05: active membership + active workspace required)
+    # workspaces policies (SR-02 + SR-05 + FR-03)
     op.execute(
         """
         CREATE POLICY workspaces_tenant_select ON public.workspaces
@@ -147,10 +209,10 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE POLICY workspaces_tenant_update ON public.workspaces
+        CREATE POLICY workspaces_owner_update ON public.workspaces
         FOR UPDATE TO agentcloud_app
-        USING (public.is_active_workspace_member(id))
-        WITH CHECK (public.is_active_workspace_member(id))
+        USING (public.is_active_workspace_owner(id))
+        WITH CHECK (public.is_active_workspace_owner(id))
         """
     )
     op.execute(
@@ -178,9 +240,8 @@ def upgrade() -> None:
         """
     )
 
-    # workspace_memberships policies (SR-02 + SR-03):
-    # Pre-workspace discovery allows active memberships of the authenticated user only;
-    # workspace-scoped reads require active membership + active workspace.
+    # workspace_memberships policies (SR-02 + SR-03 + FR-02):
+    # Pre-workspace discovery requires active verified user AND active workspace.
     op.execute(
         """
         CREATE POLICY memberships_select ON public.workspace_memberships
@@ -189,6 +250,7 @@ def upgrade() -> None:
             (
                 user_id = NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid
                 AND status = 'active'
+                AND public.is_active_user_and_workspace(user_id, workspace_id)
             )
             OR public.is_active_workspace_member(workspace_id)
         )
@@ -272,7 +334,7 @@ def upgrade() -> None:
         """
     )
 
-    # Hardened SECURITY DEFINER bootstrap functions owned by agentcloud_security_definer (SR-04, SR-07, IS-01, IS-04).
+    # FR-01: upsert_identity_user() executable ONLY by dedicated agentcloud_auth_sync role.
     op.execute(
         """
         CREATE FUNCTION public.upsert_identity_user(
@@ -335,10 +397,10 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "REVOKE ALL ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) FROM PUBLIC"
+        "REVOKE ALL ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) FROM PUBLIC, agentcloud_app"
     )
     op.execute(
-        "GRANT EXECUTE ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) TO agentcloud_app"
+        "GRANT EXECUTE ON FUNCTION public.upsert_identity_user(text, text, text, text, boolean) TO agentcloud_auth_sync"
     )
     op.execute(
         "ALTER FUNCTION public.upsert_identity_user(text, text, text, text, boolean) OWNER TO agentcloud_security_definer"
@@ -429,7 +491,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "REVOKE ALL ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) FROM PUBLIC"
+        "REVOKE ALL ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) FROM PUBLIC, agentcloud_auth_sync"
     )
     op.execute(
         "GRANT EXECUTE ON FUNCTION public.create_workspace_with_owner(text, text, char(2), char(3), text, text, smallint) TO agentcloud_app"
@@ -472,7 +534,7 @@ def downgrade() -> None:
             "workspaces",
             (
                 "workspaces_tenant_select",
-                "workspaces_tenant_update",
+                "workspaces_owner_update",
                 "workspaces_definer_insert",
                 "workspaces_definer_select",
                 "workspaces_migrator_all",
@@ -488,6 +550,12 @@ def downgrade() -> None:
         op.execute(f"ALTER TABLE public.{table} NO FORCE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE public.{table} DISABLE ROW LEVEL SECURITY")
 
+    op.execute("DROP FUNCTION IF EXISTS public.is_active_workspace_owner(uuid)")
+    op.execute("DROP FUNCTION IF EXISTS public.is_active_user_and_workspace(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS public.is_active_workspace_member(uuid)")
-    op.execute("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM agentcloud_app, agentcloud_security_definer")
-    op.execute("REVOKE USAGE ON SCHEMA public FROM agentcloud_app, agentcloud_security_definer")
+    op.execute(
+        "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM agentcloud_app, agentcloud_auth_sync, agentcloud_security_definer"
+    )
+    op.execute(
+        "REVOKE USAGE ON SCHEMA public FROM agentcloud_app, agentcloud_auth_sync, agentcloud_security_definer"
+    )
