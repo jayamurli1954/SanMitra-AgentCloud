@@ -1,7 +1,7 @@
 # Phase 3B.2A Architecture Review Report
 
-**Status:** **Complete — Draft PR Ready for Independent Review & Founder Approval**
-**Branch:** `phase3b2/auth-architecture-design`
+**Status:** **Completed & Merged (PR #9 merged into `main` at `e9fc03f98cd84fa3f8ad065193f5111be22d59d5`)**
+**Branch:** `phase3b2/auth-architecture-design` (PR #9, merged; final commit SHA `62faf33cdc82a8e8af1205cf34d6a665303628fa`; Linux CI run `48797626733`)
 **Baseline `main`:** `a0b10d01fb2ca17737aa62112a9200181af42b13` (Phase 3B.1 closed)
 **Date:** 11 December 2026
 **Additional Expenditure:** **₹0 / $0**
