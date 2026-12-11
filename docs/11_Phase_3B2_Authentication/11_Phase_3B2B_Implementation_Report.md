@@ -30,9 +30,9 @@ Under Founder approval of **Option A**, `PyJWT[crypto]==2.15.1` and `httpx2==2.1
 | `backend/app/core/config.py` & `backend/app/main.py` | Added non-secret auth settings (`600s` max TTL, `30s` max clock skew, `300s` JWKS cache TTL, `10s` refresh cooldown, `262,144` byte JWKS cap, optional `AUTH_SUPABASE_PUBLISHABLE_KEY`), `validate_auth_settings()` failing closed on `local_test` outside `development`/`test`, and FastAPI `lifespan` managing an application-scoped `AuthProvider` on `app.state` with async `aclose()` cleanup (`IR-02`). |
 | `backend/app/auth/provider.py` | Provider-independent `AuthProvider` protocol, immutable `VerifiedClaims` & `VerifiedUserState` dataclasses, and `InvalidTokenError` / `AuthProviderUnavailableError` / `AuthConfigurationError` hierarchy. |
 | `backend/app/auth/jwt_verifier.py` | `Httpx2JWKSClient` (HTTPS-only, `follow_redirects=False`, `verify=True`, `trust_env=False`, overall `asyncio.timeout` deadline, `Accept-Encoding: identity` + compressed-response rejection, `max_bytes` cap, failure backoff across cold/expired/outage states (`IR-03`), strict duplicate/private-key/curve/RSA-2048 JWK validation (`IR-04`)) + `JWTVerifier` (requires `kid`, rejects `crit`/`jku`/`x5u`/`jwk`/`x5c`, UUID validation for Supabase `sub`/`session_id`, rejects boolean/non-finite/out-of-range timestamps, enforces `600s` max TTL independently of `30s` clock skew (`IR-06`)). |
-| `backend/app/auth/supabase_provider.py` | `SupabaseAuthProvider` enforcing `AUTH_JWKS_URL` origin == `AUTH_ISSUER` origin, `apikey` + `Authorization` + `Accept-Encoding: identity` headers, `expected_subject` binding on `GET /user` (`IR-07`), and `POST /logout?scope=local\|global` over `httpx2`. |
-| `backend/app/auth/local_test_provider.py` | `LocalTestAuthProvider` strictly isolated to `development`/`test` environments, generating ephemeral in-memory ES256 keypairs with separate `LOCAL_TEST_ISSUER`/`LOCAL_TEST_AUDIENCE` (`MockTransport` JWKS, zero committed keys). |
-| `backend/app/auth/dependencies.py` | Application-scoped `get_auth_provider(request)` on `app.state` (`IR-02`), `get_bearer_token()`, and `get_verified_claims()` (`InvalidTokenError` → `401`, `AuthProviderUnavailableError` → `503`; zero token logging). **No `/api/v1/auth/*` routes mounted.** |
+| `backend/app/auth/supabase_provider.py` | `SupabaseAuthProvider` enforcing `AUTH_JWKS_URL` origin == `AUTH_ISSUER` origin, `apikey` + `Authorization` + `Accept-Encoding: identity` headers, mandatory cryptographic token verification + `claims.subject` binding inside `fetch_verified_user_state()` (`FR-02`), strict `email_confirmed_at` only (no `confirmed_at` fallback, `FR-01`), and bounded streaming `POST /logout?scope=local\|global` (`FR-03`) over `httpx2`. |
+| `backend/app/auth/local_test_provider.py` | `LocalTestAuthProvider` strictly isolated to `development`/`test` environments, generating ephemeral in-memory ES256 keypairs with separate `LOCAL_TEST_ISSUER`/`LOCAL_TEST_AUDIENCE` (`MockTransport` JWKS, zero committed keys) and mandatory subject binding (`FR-02`). |
+| `backend/app/auth/dependencies.py` | Immutable application-lifespan-scoped `get_auth_provider(request)` on `app.state` failing closed on config mismatch (`FR-04`), `get_bearer_token()`, and `get_verified_claims()` (`InvalidTokenError` → `401`, `AuthProviderUnavailableError` → `503`; zero token logging). **No `/api/v1/auth/*` routes mounted.** |
 | `.github/workflows/ci.yml` | Explicitly runs `pytest tests/test_auth_*.py -v -rs` and full `pytest tests -rs -v` in Linux CI (`IR-01`). |
 
 ---
@@ -40,11 +40,11 @@ Under Founder approval of **Option A**, `PyJWT[crypto]==2.15.1` and `httpx2==2.1
 ## 3. Verification & Regression Results
 
 - **Python Syntax (`compileall -q app tests`):** **Passed** (`exit 0`).
-- **Full Backend Suite (`backend/.venv`, `tests/`):** **`45 passed, 0 failed, 0 skipped, 0 warnings`** (`13.49s`):
+- **Full Backend Suite (`backend/.venv`, `tests/`):** **`47 passed, 0 failed, 0 skipped, 0 warnings`** (`11.61s`):
   - `test_foundation.py`: `11/11` passed
   - `test_postgres_rls.py`: `15/15` passed
-  - `test_auth_jwt.py` (`8`), `test_auth_provider.py` (`7`), `test_auth_environment.py` (`4`): `19/19` passed
-- **Phase 2 Synthetic Regression (`validation/phase2`):** **`21 passed`** (`3.17s`).
+  - `test_auth_jwt.py` (`8`), `test_auth_provider.py` (`9`), `test_auth_environment.py` (`4`): `21/21` passed
+- **Phase 2 Synthetic Regression (`validation/phase2`):** **`21 passed`** (`2.84s`).
 - **Hygiene:** `backend/.env` remains gitignored, untracked, and ACL-protected (`AreAccessRulesProtected : True`).
 
 ---

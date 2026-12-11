@@ -8,6 +8,7 @@ import httpx2
 from app.auth.jwt_verifier import (
     Httpx2JWKSClient,
     JWTVerifier,
+    read_bounded_bytes,
     read_bounded_json,
     validate_https_endpoint,
 )
@@ -116,15 +117,9 @@ class SupabaseAuthProvider:
     async def verify_access_token(self, token: str) -> VerifiedClaims:
         return await self._verifier.verify(token)
 
-    async def fetch_verified_user_state(
-        self,
-        access_token: str,
-        *,
-        expected_subject: str | None = None,
-    ) -> VerifiedUserState:
-        """Query Supabase /auth/v1/user for authoritative email_confirmed_at."""
-        if not access_token or not access_token.strip():
-            raise InvalidTokenError("Missing access token")
+    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState:
+        """Cryptographically verify access_token and query /auth/v1/user with mandatory subject binding."""
+        claims = await self.verify_access_token(access_token)
 
         client = self._get_client()
         url = f"{self.issuer}/user"
@@ -157,12 +152,10 @@ class SupabaseAuthProvider:
             raise AuthProviderUnavailableError("Provider user payload missing id")
         if not isinstance(email, str) or not email.strip():
             raise AuthProviderUnavailableError("Provider user payload missing email")
-        if expected_subject is not None and subject.strip() != expected_subject:
+        if subject.strip() != claims.subject:
             raise InvalidTokenError("Provider user subject mismatch")
 
-        confirmed_at = _parse_iso_datetime(payload.get("email_confirmed_at")) or _parse_iso_datetime(
-            payload.get("confirmed_at")
-        )
+        confirmed_at = _parse_iso_datetime(payload.get("email_confirmed_at"))
         user_meta = payload.get("user_metadata")
         full_name: str | None = None
         if isinstance(user_meta, dict) and isinstance(user_meta.get("full_name"), str):
@@ -193,11 +186,17 @@ class SupabaseAuthProvider:
         url = f"{self.issuer}/logout"
         try:
             async with asyncio.timeout(self.timeout_seconds):
-                response = await client.post(
+                async with client.stream(
+                    "POST",
                     url,
                     params={"scope": scope},
                     headers=self._build_supabase_headers(access_token),
-                )
-            return response.status_code in (200, 204)
-        except (httpx2.HTTPError, TimeoutError):
+                ) as response:
+                    await read_bounded_bytes(
+                        response,
+                        max_bytes=self.max_bytes,
+                        error_prefix="Provider logout failed",
+                    )
+                    return response.status_code in (200, 204)
+        except (httpx2.HTTPError, TimeoutError, AuthProviderUnavailableError):
             return False

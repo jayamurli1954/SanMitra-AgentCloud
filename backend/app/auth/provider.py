@@ -55,13 +55,8 @@ class AuthProvider(Protocol):
         """Verify an access JWT cryptographically and return immutable VerifiedClaims."""
         ...
 
-    async def fetch_verified_user_state(
-        self,
-        access_token: str,
-        *,
-        expected_subject: str | None = None,
-    ) -> VerifiedUserState:
-        """Fetch authoritative user verification state from the provider."""
+    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState:
+        """Cryptographically verify access_token and fetch subject-bound user state."""
         ...
 
     async def revoke_provider_session(

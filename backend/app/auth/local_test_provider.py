@@ -133,18 +133,11 @@ class LocalTestAuthProvider:
     async def verify_access_token(self, token: str) -> VerifiedClaims:
         return await self._verifier.verify(token)
 
-    async def fetch_verified_user_state(
-        self,
-        access_token: str,
-        *,
-        expected_subject: str | None = None,
-    ) -> VerifiedUserState:
+    async def fetch_verified_user_state(self, access_token: str) -> VerifiedUserState:
         claims = await self.verify_access_token(access_token)
-        if expected_subject is not None and claims.subject != expected_subject:
-            raise InvalidTokenError("Provider user subject mismatch")
         state = self._users.get(claims.subject)
-        if state is None:
-            raise InvalidTokenError("Unknown test user")
+        if state is None or state.subject != claims.subject:
+            raise InvalidTokenError("Unknown or mismatched test user")
         return state
 
     async def revoke_provider_session(

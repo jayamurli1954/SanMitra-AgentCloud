@@ -51,12 +51,12 @@ def _parse_finite_timestamp(value: Any, *, name: str) -> datetime:
         raise InvalidTokenError(f"Out-of-range {name} claim") from exc
 
 
-async def read_bounded_json(
+async def read_bounded_bytes(
     response: httpx2.Response,
     *,
     max_bytes: int,
     error_prefix: str,
-) -> dict[str, Any]:
+) -> bytes:
     """Read an HTTPX2 response body with identity-encoding enforcement and strict byte bounds."""
     content_encoding = (response.headers.get("content-encoding") or "").strip().lower()
     if content_encoding and content_encoding != "identity":
@@ -79,9 +79,19 @@ async def read_bounded_json(
         if total > max_bytes:
             raise AuthProviderUnavailableError(f"{error_prefix}: response exceeds size limit")
         chunks.append(chunk)
+    return b"".join(chunks)
 
+
+async def read_bounded_json(
+    response: httpx2.Response,
+    *,
+    max_bytes: int,
+    error_prefix: str,
+) -> dict[str, Any]:
+    """Read an HTTPX2 JSON response body with identity-encoding enforcement and strict byte bounds."""
+    raw = await read_bounded_bytes(response, max_bytes=max_bytes, error_prefix=error_prefix)
     try:
-        payload = json.loads(b"".join(chunks).decode("utf-8"))
+        payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise AuthProviderUnavailableError(f"{error_prefix}: malformed JSON payload") from exc
 

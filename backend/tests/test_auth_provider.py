@@ -186,10 +186,7 @@ def test_supabase_provider_user_state_and_logout() -> None:
         claims = await provider.verify_access_token(tok)
         assert claims.provider == "supabase"
 
-        user_state = await provider.fetch_verified_user_state(
-            tok,
-            expected_subject="11111111-1111-1111-1111-111111111111",
-        )
+        user_state = await provider.fetch_verified_user_state(tok)
         assert user_state.email_confirmed is True
         assert user_state.email == "user@example.com"
         assert await provider.revoke_provider_session(tok, scope="global") is True
@@ -341,11 +338,100 @@ def test_http_transport_rejects_compressed_bad_length_slow_stream_and_origin_mis
         )
         tok = _make_token(priv, "k1")
         with pytest.raises(InvalidTokenError):
-            await provider.fetch_verified_user_state(
-                tok,
-                expected_subject="11111111-1111-1111-1111-111111111111",
-            )
+            await provider.fetch_verified_user_state(tok)
         assert seen_headers.get("apikey") == "sb-pub-key"
         assert seen_headers.get("accept-encoding") == "identity"
+
+        # Invalid/forged token fails before trusting /user
+        with pytest.raises(InvalidTokenError):
+            await provider.fetch_verified_user_state("forged.token.value")
+
+    asyncio.run(_run())
+
+
+def test_email_confirmation_rejects_confirmed_at_fallback_and_malformed_dates() -> None:
+    async def _run() -> None:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        jwk = _make_jwk(priv, "k1")
+        tok = _make_token(priv, "k1")
+        user_payload: dict = {}
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path.endswith("/user"):
+                return httpx2.Response(200, json=user_payload)
+            return httpx2.Response(200, json={"keys": [jwk]})
+
+        provider = SupabaseAuthProvider(issuer=ISSUER, transport=httpx2.MockTransport(handler))
+
+        # 1. confirmed_at present, email_confirmed_at missing -> NOT email confirmed (FR-01)
+        user_payload = {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "email": "user@example.com",
+            "confirmed_at": "2026-12-11T10:00:00Z",
+        }
+        state = await provider.fetch_verified_user_state(tok)
+        assert state.email_confirmed is False
+        assert state.email_confirmed_at is None
+
+        # 2. null email_confirmed_at -> NOT email confirmed
+        user_payload = {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "email": "user@example.com",
+            "email_confirmed_at": None,
+        }
+        assert (await provider.fetch_verified_user_state(tok)).email_confirmed is False
+
+        # 3. malformed email_confirmed_at -> NOT email confirmed
+        user_payload = {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "email": "user@example.com",
+            "email_confirmed_at": "not-a-timestamp",
+        }
+        assert (await provider.fetch_verified_user_state(tok)).email_confirmed is False
+
+    asyncio.run(_run())
+
+
+def test_logout_enforces_bounded_streaming_timeout_and_compression_checks() -> None:
+    async def _run() -> None:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        tok = _make_token(priv, "k1")
+
+        # Oversized logout body -> False
+        oversized = SupabaseAuthProvider(
+            issuer=ISSUER,
+            max_bytes=64,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(204, content=b"x" * 256)),
+        )
+        assert await oversized.revoke_provider_session(tok) is False
+
+        # Compressed logout response -> False
+        compressed = SupabaseAuthProvider(
+            issuer=ISSUER,
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(200, headers={"Content-Encoding": "gzip"}, content=b"{}")
+            ),
+        )
+        assert await compressed.revoke_provider_session(tok) is False
+
+        # Slow/delayed logout stream -> False
+        class _SlowLogout(httpx2.AsyncByteStream):
+            async def __aiter__(self):
+                await asyncio.sleep(0.2)
+                yield b"{}"
+
+        delayed = SupabaseAuthProvider(
+            issuer=ISSUER,
+            timeout_seconds=0.05,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(200, stream=_SlowLogout())),
+        )
+        assert await delayed.revoke_provider_session(tok) is False
+
+        # Unsuccessful 500 or redirect -> False
+        err_500 = SupabaseAuthProvider(
+            issuer=ISSUER,
+            transport=httpx2.MockTransport(lambda req: httpx2.Response(500)),
+        )
+        assert await err_500.revoke_provider_session(tok) is False
 
     asyncio.run(_run())

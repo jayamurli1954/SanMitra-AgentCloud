@@ -98,15 +98,23 @@ def test_no_auth_routes_mounted_and_no_secret_logs(caplog) -> None:
     assert secret_bad_token not in caplog.text
 
 
-def test_app_lifespan_scopes_and_isolates_auth_provider(monkeypatch) -> None:
+def test_app_lifespan_scopes_isolates_fails_on_config_change_and_closes(monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
     monkeypatch.setenv("AGENTCLOUD_ENV", "test")
     monkeypatch.setenv("AUTH_PROVIDER", "local_test")
 
     app_a = create_app()
     app_b = create_app()
 
+    seen_ids: list[int] = []
+
     @app_a.get("/_test/claims")
-    async def claims_a(claims: VerifiedClaims = Depends(get_verified_claims)) -> dict:
+    async def claims_a(
+        claims: VerifiedClaims = Depends(get_verified_claims),
+        provider=Depends(get_auth_provider),
+    ) -> dict:
+        seen_ids.append(id(provider))
         return {"sub": claims.subject}
 
     @app_b.get("/_test/claims")
@@ -121,7 +129,23 @@ def test_app_lifespan_scopes_and_isolates_auth_provider(monkeypatch) -> None:
         assert provider_a is not provider_b
 
         tok_a = provider_a.mint_test_token()
-        assert client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
-        assert client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            statuses = list(
+                pool.map(
+                    lambda _: client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code,
+                    range(8),
+                )
+            )
+        assert statuses == [200] * 8
+        assert len(set(seen_ids)) == 1
+
         # Token from app_a's ephemeral LocalTestAuthProvider is rejected by app_b's isolated provider.
         assert client_b.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 401
+
+        # Configuration mismatch after startup fails closed rather than replacing provider mid-flight.
+        monkeypatch.setenv("AUTH_AUDIENCE", "mutated-audience")
+        assert client_a.get("/_test/claims", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 500
+
+    # Shutdown closes provider resources cleanly.
+    assert app_a.state.auth_provider is None
+    assert app_b.state.auth_provider is None

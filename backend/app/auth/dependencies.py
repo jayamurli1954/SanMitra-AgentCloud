@@ -49,19 +49,21 @@ def get_auth_provider(
     settings: Settings = Depends(get_settings),
 ) -> AuthProvider:
     """
-    Return the application-scoped AuthProvider stored on app.state.
-    Rebuilds only if no provider exists yet or if Settings changed.
+    Return the immutable application-lifespan-scoped AuthProvider stored on app.state.
+    Fails closed if the provider is uninitialized or if runtime Settings changed (FR-04).
     """
     cached_provider: AuthProvider | None = getattr(request.app.state, "auth_provider", None)
     cached_settings: Settings | None = getattr(request.app.state, "auth_provider_settings", None)
 
-    if cached_provider is not None and cached_settings == settings:
-        return cached_provider
-
-    provider = build_auth_provider(settings)
-    request.app.state.auth_provider = provider
-    request.app.state.auth_provider_settings = settings
-    return provider
+    if cached_settings is not None and cached_settings != settings:
+        raise AuthConfigurationError(
+            "Runtime authentication settings changed; restart the application cleanly"
+        )
+    if cached_provider is None:
+        raise AuthConfigurationError(
+            "Authentication provider is not initialized for this application lifespan"
+        )
+    return cached_provider
 
 
 def get_bearer_token(authorization: str | None = Header(default=None)) -> str:
