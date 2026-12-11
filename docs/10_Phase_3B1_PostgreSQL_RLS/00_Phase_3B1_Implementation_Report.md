@@ -1,6 +1,6 @@
 # Phase 3B.1 Implementation Report — PostgreSQL Schema, RLS, and Linux CI
 
-**Status:** **Security Corrections Implemented — Pending Independent Review, Local Windows PG Setup, and Founder Acceptance**
+**Status:** **Local & Linux CI Acceptance Evidence Complete — Ready for Final Review (PR #7 Unmerged)**
 **Branch:** `phase3b/postgresql-rls-foundation` (Draft PR #7)
 **Baseline `main` Commit:** `10d91857163dbfbe1a609f27fd3f096f3fcd3e7e` (Phase 3B.0 closed)
 **Date:** 11 December 2026
@@ -78,8 +78,11 @@ Native PostgreSQL 16 (`postgresql-x64-16`) is installed and running on Windows (
 | Check | Status | Notes |
 |---|---|---|
 | Python syntax (`compileall`) | **Passed** | Windows & Linux CI |
-| Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Windows & Linux CI |
-| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (isolated synthetic PoC evidence) |
-| Linux CI `postgres:16` (`SR-01`–`SR-07` + roundtrip) | **Run on PR #7** | Executed as `agentcloud_app` against real PostgreSQL 16 |
-| Local Windows PostgreSQL 16 tests | **Pending Founder Setup** | Awaits interactive execution of `init_postgres_roles.sql` |
+| Phase 3A foundation tests (`test_foundation.py`) | **Passed (11/11)** | Windows & Linux CI (1 `StarletteDeprecationWarning`) |
+| Phase 2 synthetic PoC regression (`validation/phase2`) | **Passed (21/21)** | Windows (`2.36s`; isolated synthetic PoC evidence) |
+| Linux CI `postgres:16` (`SR-01`–`SR-07`, `FR-01`–`FR-04`, roundtrip) | **Passed (26/26, 0 skipped)** | Run `48749960749` (and re-run on report update) |
+| Local Windows PostgreSQL `16.11` preflight & roles | **Passed** | All 6 role/DB connections OK; `agentcloud_dev`/`agentcloud_test` owned by `agentcloud_migrator`; `PUBLIC` `CONNECT` revoked |
+| Local Alembic migrations (`agentcloud_dev` & `agentcloud_test`) | **Passed** | `agentcloud_dev` at `20261211_0002 (head)`; `agentcloud_test` `upgrade -> downgrade base -> upgrade head` clean |
+| Local Windows PostgreSQL `16.11` backend suite | **Passed (26/26, 0 skipped)** | `26 passed, 1 warning in 9.62s` (`backend/.env` gitignored) |
+| Legacy DB boundary check (read-only) | **Recorded (Untouched)** | `mitrabooks_db`, `sanmitra`, `sanmitra_restore_drill_20260717t172215z`, `postgres`, `template0`, `template1` untouched; note legacy DBs retain PostgreSQL default `PUBLIC` `CONNECT = True` (no changes made) |
 | Phase 3B.2 (Supabase Auth, JWT, `IS-03`, `SR-07` caller enforcement) | **Pending** | Not started |
