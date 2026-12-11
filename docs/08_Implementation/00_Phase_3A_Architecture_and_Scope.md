@@ -1,8 +1,9 @@
-# Phase 3A — Application Foundation and Engineering Architecture
+# Phase 3A - Application Foundation and Engineering Architecture
 
-**Status:** Authorized / implementation in progress; approval date 10 December 2026
-**Branch:** `phase3a/application-foundation`
-**Phase boundary:** Phase 3A only. No Phase 3B–3F work is authorized by this document.
+**Status:** Initial implementation merged; corrective pass in progress; final Phase 3A acceptance pending
+**Initial implementation branch:** `phase3a/application-foundation`
+**Corrective branch:** `phase3a/foundation-corrections` from merged `main` commit `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`
+**Phase boundary:** Phase 3A only. No Phase 3B-3F work is authorized by this document.
 
 ## 1. Objective
 
@@ -16,10 +17,10 @@ Establish the smallest maintainable foundation for the independent CFO Agent pro
 | Frontend | React + TypeScript + Vite shell; local health request through same-origin dev proxy |
 | Data | SQLAlchemy declarative base and explicit engine factory; Alembic migration scaffold; no model, automatic connection, or migration execution |
 | Configuration | Environment-based development config; no secret values committed |
-| Errors/logging | Generic client error for unexpected failures; path and exception class only in server log; never log request bodies, financial values, or secrets |
-| CI | No-dependency Python syntax check; it is not a substitute for dependency-aware tests/build |
-| Tests | Local health endpoint/config smoke tests using dependencies already present in the workspace |
-| Dependencies | Exact proposed manifests only; no install performed. Approval list is in `05_Dependency_Approval_Request.md` |
+| Errors/logging | Generic client error for unexpected failures; JSON log event with route template and exception class; ASGI middleware contains the exception; never log request bodies, financial values, exception messages, tracebacks, or secrets; runtime Uvicorn access logging must be explicitly disabled or sanitized to avoid raw paths |
+| CI | Pull-request workflow remains no-install syntax only; dependency workflow requires committed hash-locked Python/Node dependencies and a GitHub Environment with required reviewers |
+| Tests | Focused backend tests in the approved isolated development environment; Phase 2 tests remain separate synthetic evidence |
+| Dependencies | Founder-approved development package set installed from exact hashed locks; audits and frontend build passed. Production dependency approval remains open. |
 | Product features | Authentication, workspace/tenant isolation, entitlements, ingestion, analysis, brief, reports, production operations all deferred |
 
 ## 3. Approved direction vs proposed engineering choices
@@ -31,8 +32,8 @@ Establish the smallest maintainable foundation for the independent CFO Agent pro
 ## 4. Service shape and trust boundaries
 
 ```text
-Browser shell ── same-origin /api proxy (local development only) ── FastAPI
-                                                                      │
+Browser shell -- same-origin /api proxy (local development only) -- FastAPI
+                                                              |
                                                         explicit future DB engine
 ```
 
@@ -41,15 +42,15 @@ The current health response indicates process liveness only; it does not imply d
 ## 5. Security baseline and limitations
 
 - No CORS wildcard, authentication bypass, tenant identity, or customer-data handling is introduced.
-- Error responses do not expose exception details. Logs exclude request payloads and exception messages.
+- Error responses do not expose exception details. Logs exclude request payloads and exception messages. After response start, failures abort the stream and surface only a sanitized server exception. Uvicorn access logging was disabled during live error verification; production access-log policy remains open.
 - The health route is intentionally unauthenticated and reveals only a generic liveness status. Before production use, availability probing, rate exposure, and health endpoint policy need an operational decision.
-- The default local Alembic URL points to an ignored local SQLite file. It is not a production database recommendation.
+- Alembic requires an explicit `DATABASE_URL`; it treats an unset `AGENTCLOUD_ENV` as production for migration safety. SQLite migrations are allowed only when the environment is explicitly `development` or `test`.
 - No claim of tenant isolation, encryption at rest, authorization, secure file handling, or production readiness is made.
-- The dependency list has not been installed, locked, audited, or exercised as a clean install. Version pins are proposals subject to founder review.
+- The development package set was clean-installed from hashed locks and audited locally. Results do not constitute production dependency approval; see the verification report.
 
 ## 6. Acceptance evidence
 
-Phase 3A may be proposed complete when the local backend health/config tests pass, Python compile check passes, the frontend project files are structurally reviewed, a dependency approval request is published, local instructions match the implementation, and the diff contains no reference-repository changes. Frontend build/live browser verification is conditional on separate dependency-install approval. The PR must remain unmerged for independent review.
+Phase 3A final acceptance remains pending until the corrective PR is independently reviewed. The merged initial PR is historical implementation evidence, not final phase acceptance. Backend tests and compile checks must be reported from actual runs. Local frontend build and live browser verification passed after dependency approval; the protected GitHub dependency workflow remains pending administrator verification. The corrective PR must remain unmerged for independent review.
 
 ## 7. Deferred phase boundaries
 
@@ -60,3 +61,7 @@ Phase 3A may be proposed complete when the local backend health/config tests pas
 - **3F:** cross-tenant and entitlement bypass tests, retention/deletion, backup/restore, operational runbooks, privacy review, and MVP acceptance.
 
 No work on those phases should be inferred from this scaffolding.
+
+## Controlled verification update (11 December 2026)
+
+Local dependency, backend, frontend, browser-proxy, and loopback Uvicorn checks are recorded in `04_Phase_3A_Implementation_Report.md`. Final Phase 3A acceptance still requires independent PR review and a dependency workflow run after an administrator verifies `dependency-installation` required-reviewer protection. No Phase 3B work is authorized.

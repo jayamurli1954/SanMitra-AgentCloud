@@ -7,7 +7,7 @@ Phase 0–2 are complete. Phase 3A is the only currently authorized implementati
 | 0 | Project foundation and strategy | Complete |
 | 1 | Product requirements and architecture planning | Complete; PR #1 merged |
 | 2 | Targeted reuse validation and synthetic PoC | Complete as PoC; PR #2 merged; not production readiness |
-| 3A | Application foundation and engineering architecture | Authorized; current branch `phase3a/application-foundation`; deliver scoped implementation and PR; do not merge |
+| 3A | Application foundation and engineering architecture | Initial PR #3 merged at `fa9aae94d4eafe50ed3c1821b313fb5a13ead40a`; conditional Phase 3A acceptance and PR #4 merge authorized; deferred GitHub-hosted Linux dependency verification (`foundation-dependency-checks.yml` on `phase3a/foundation-corrections`) is a mandatory Phase 3A exit gate before Phase 3B |
 | 3B | Authentication, workspace and entitlements | Pending separate authorization |
 | 3C | Secure workbook ingestion | Pending separate authorization; must close Phase 2 ingestion security requirements |
 | 3D | Financial intelligence and Business Brief | Pending separate authorization; must close Phase 2 financial classification and reconciliation requirements |

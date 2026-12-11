@@ -1,0 +1,41 @@
+name: Approved foundation dependency checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # Configure this GitHub Environment with required reviewers before use.
+    environment: dependency-installation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.6.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.12.0"
+      - name: Require committed resolved locks
+        shell: bash
+        run: |
+          test -f backend/requirements.lock
+          test -f backend/requirements-dev.lock
+          test -f frontend/package-lock.json
+      - name: Install locked backend dependencies and run tests
+        run: |
+          python -m pip install --require-hashes -r backend/requirements-dev.lock
+          python -m pytest backend/tests -q
+      - name: Audit Python runtime and development locks
+        run: |
+          python -m pip_audit -r backend/requirements.lock --no-deps --disable-pip
+          python -m pip_audit -r backend/requirements-dev.lock --no-deps --disable-pip
+      - name: Install locked frontend dependencies and check advisories
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run build

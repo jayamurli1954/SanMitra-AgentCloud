@@ -3,3 +3,5 @@ alembic==1.20.1
 fastapi==0.165.2
 SQLAlchemy==2.1.10
 uvicorn==0.56.0
+# Proposed local PostgreSQL dialect smoke-test driver; no external DB connection.
+psycopg[binary]==3.3.10
