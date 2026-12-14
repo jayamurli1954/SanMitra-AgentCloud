@@ -57,3 +57,10 @@ See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01
 ## Repository
 
 The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud). Work proceeds through a scoped pull request and independent review. A local checkout does not prove that Codex Cloud has mounted this repository or its references.
+
+
+## Phase 3F.3 Final Browser Acceptance (`BA-F01`–`BA-F10`)
+
+- Draft **PR #32** (`phase3f/browser-customer-acceptance`, unmerged) includes the final Phase 3F.3 browser acceptance matrix at [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md) and `16` archived screenshots (`01`–`16`).
+- Real-browser onboarding, all 9 customer modules, `invalid_zip.xlsx` `422`, `viewer`/`analyst` role enforcement, `Copy`/`Download Markdown`/`Print` Brief exports, `RI-MVP-01` aged-creditors advisory safety, `BA-F03` live post-revocation concealment (`~46s–54.97s`, zero `₹` remaining), and `BA-F07` live TCP socket disconnect checks are documented honestly alongside 3 minor findings (`BA-GAP-01`–`BA-GAP-03`).
+- Additional expenditure: `₹0 / $0`. Phase 3F.4 has **not** commenced.

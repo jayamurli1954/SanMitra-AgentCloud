@@ -14,3 +14,14 @@
 
 ## 2. Boundary Preserved
 The *Delmos Aviation* reference case and proposed Shared Financial & Regulatory Intelligence Engine remain strictly **post-MVP documentation** (`docs/21_Post_MVP_Financial_Regulatory_Intelligence/`).
+
+
+---
+
+## Final `BA-F08` (`RI-MVP-01`) Addendum
+
+Verified on live `Horizon Manufacturing Pvt. Ltd.` snapshot `v7` (`horizon_v1.xlsx`) in real browser (`1440×900`):
+- Total AP `₹50,00,000.00`: `Old Vendor 3Y` `₹20,00,000.00` (`1200d`), `Old Vendor 1Y` `₹15,00,000.00` (`400d`), `Current Supplier` `₹15,00,000.00` (not yet due).
+- Business Brief renders all 12 numbered sections; Section `8. Statutory Exposure` reports `Reported GST Payable: Not provided` and `GST Registration Type: Not provided`.
+- Zero forbidden tax/advisory phrases (`delmos`, `write back`, `section 41`, `taxable income`, `you must claim` → `0` hits).
+- Copy Plain Text and Download Markdown (`sanmitra_cfo_brief_BAF-461FEE90_2026-12-14_v7.md`) verified with explicit memory-only boundary disclosure.

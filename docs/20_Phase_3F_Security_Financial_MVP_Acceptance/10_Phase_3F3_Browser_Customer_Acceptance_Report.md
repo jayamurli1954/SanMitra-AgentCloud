@@ -24,3 +24,14 @@
 
 ## 3. Remaining Open / Deferred Scenarios
 Automated Playwright CI sweeps, live negative-upload click-throughs (`HTTP 422`/`413`/`408`/`503` via file chooser), live Supabase Auth/SMTP, and `SF-P01`–`SF-P04` remain explicitly open before live customer pilot / Phase 3F.4.
+
+
+---
+
+## Final `BA-F01`–`BA-F10` Verification Addendum
+
+See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Browser_Acceptance_Matrix.md) for the complete consolidated status matrix (`Verified`, `Partially verified`, `Failed`, `Not tested`, `Deferred with explicit justification`) covering:
+- Complete onboarding (`new_user` → `"New Pilot Traders"` → `"Activation pending"`), all 9 customer modules, `viewer`/`analyst` roles, `Archived Test Co` exclusion, and `16` archived screenshots (`01`–`16`).
+- Real-browser `invalid_zip.xlsx` rejection (`422 INVALID_FILE_SIGNATURE`), live HTTP uploads (`mismatch.xlsx` `422`, `credit_note.xlsx` `422`, `horizon_v1.xlsx` `201` + replay `200`, `no_control_totals.xlsx` `201`, `horizon_v2.xlsx` `201`, `oversized.xlsx` `413`).
+- Three honest minor findings logged without unrequested code edits: **`BA-GAP-01`** (`oversized.xlsx` `ERR_CONNECTION_RESET` → generic `Failed to fetch`), **`BA-GAP-02`** (mobile `Menu` button omits `aria-expanded`), and **`BA-GAP-03`** (`#/receivables` expands to `670px` on `360×800` viewport).
+- Complete synthetic cleanup (`BA-F09`): `CLEANED_SYNTHETIC ws=5 users=5 sessions=5 memberships=7 entitlements=3 uploads=11 items=20 audit=40`; both temp servers stopped; all scratch tokens/fixtures removed.

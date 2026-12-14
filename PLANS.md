@@ -44,3 +44,11 @@ Not included: authentication, workspace/tenant implementation, entitlements, wor
 6. 21/21 tests refer only to the synthetic Phase 2 PoC; reference tests were not run, Cloud mounts were not verified, and no production security or tenant-isolation proof exists.
 
 See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md) and [`docs/08_Implementation/06_Phase_2_Correction_Register.md`](docs/08_Implementation/06_Phase_2_Correction_Register.md).
+
+
+## Phase 3F.3 Final Browser Acceptance Status (`BA-F01`–`BA-F10`)
+
+- **Branch:** `phase3f/browser-customer-acceptance` (draft **PR #32**, unmerged).
+- **Consolidated Matrix:** [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).
+- **Newly Logged Minor Findings:** `BA-GAP-01` (`oversized.xlsx` client-side size guard), `BA-GAP-02` (mobile menu `aria-expanded`), `BA-GAP-03` (`#/receivables` `670px` horizontal overflow at `360×800`).
+- **Stop Gate:** Leave PR #32 open/draft/unmerged. Do not start Phase 3F.4 until separate founder authorization.
