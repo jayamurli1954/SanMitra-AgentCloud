@@ -1,25 +1,31 @@
 # Phase 3B.3 Workspace RBAC Security Test Plan and Decision Register
 
-**Status:** Phase 3B.3A Design Proposal — **Revised Post Independent Review** (Docs-Only — Pending Re-Review & Explicit Founder Approval)  
-**Reviewed Prior Head SHA:** `04193dcd0976a073e15ed60a0d8dd08f6de248c6`  
+**Status:** Phase 3B.3A **Accepted & Closed** — Founder Decisions `WD-01`–`WD-08` **Approved** (`WR-B01`–`WR-B05` mandatory for Phase 3B.3B)  
+**Reviewed Head SHA:** `5e4ce6fb879c3586bb53a42a3392f292962dd183`  
 **Date:** 14 December 2026
 
 ---
 
-## 1. Founder Decision Register (Distinguishing Recommended vs Approved)
+## 1. Founder Decision Register (Explicitly Approved — 14 December 2026)
 
-> **Important:** Independent architecture review recommended `WD-01`–`WD-06` in principle, subject to the safeguards documented in `01`. **None of the decisions below are explicitly Founder-approved yet.** Phase 3B.3B implementation and migration `20261214_0007` remain **unauthorized**.
-
-| ID | Decision | Options | Recommendation | Status |
+| ID | Decision | Approved Option | Key Safeguards / Conditions | Status |
 |---|---|---|---|---|
-| **WD-01** | Keep existing 4-role enum (`owner`, `admin`, `analyst`, `viewer`) | **A:** Preserve as-is / **B:** Rename `analyst`+`viewer` to `member` | **Option A** — zero constraint change, matches CFO Agent read/analysis workflows | **Recommended — Pending Founder Approval** |
-| **WD-02** | Workspace archival status value & restoration | **A:** Reuse `status='suspended'` / **B:** Add `'archived'` to `ck_workspaces_status` in `0007` with dedicated `POST .../archive` (restore deferred) | **Option B** — distinct from platform suspension; safe downgrade blocks if `'archived'` rows exist | **Recommended — Pending Founder Approval** |
-| **WD-03** | Authorize narrow migration `20261214_0007_workspace_rbac_functions.py` | **A:** Approve 6 `SECURITY DEFINER` lifecycle fns + scoped definer `UPDATE` grants/policies + revoke direct `agentcloud_app` workspace `UPDATE` / **B:** Grant direct table writes | **Option A** — least-privilege, closes unaudited direct update bypass, enforces `FORCE RLS` + atomic locking | **Recommended — Pending Founder Approval** |
-| **WD-04** | MVP member addition without SMTP | **A:** Exact-match normalized email lookup for existing verified active users / **B:** Wait for SMTP | **Option A** — keeps MVP unblocked at ₹0 spend; SMTP stays gated | **Recommended — Pending Founder Approval** |
-| **WD-05** | Unauthorized workspace HTTP status | **A:** `404` for non-members & inactive workspaces + `403` for active members lacking role / **B:** Always `403` | **Option A** — prevents workspace UUID enumeration | **Recommended — Pending Founder Approval** |
-| **WD-06** | Dedicated ownership transfer endpoint (single-owner MVP) | **A:** Explicit `POST /api/v1/workspaces/{id}/transfer-ownership` (outgoing owner → `admin`; blocked on generic `PATCH`/`DELETE`) / **B:** Implicit via `PATCH` | **Option A** — unmistakable atomic audit trail; blocks bypasses | **Recommended — Pending Founder Approval** |
-| **WD-07** *(new — `WR-A05`)* | Immediate membership activation without target-user consent (no SMTP) | **A:** Accept immediate activation for MVP with clear UI/audit disclosure / **B:** Add pending in-app invitation acceptance state before activation | **Option A** (for private pilot/MVP only) or **Option B** (before open public signup) | **Open — Needs Founder Decision** |
-| **WD-08** *(new — `WR-A07`)* | Recovery policy for orphaned workspaces (sole owner suspended/deleted) | **A:** Defer enterprise recovery tooling; fail closed (`404`/`403`) in MVP / **B:** Design platform-admin ownership recovery tool | **Option A** — no enterprise recovery infrastructure without separate approval | **Open — Needs Founder Decision** |
+| **WD-01** | Keep existing 4-role enum (`owner`, `admin`, `analyst`, `viewer`) | **Option A** — Preserve as-is | Matches CFO Agent read/analysis workflows; zero role migration | **Approved** |
+| **WD-02** | Workspace archival status value & restoration | **Option B** — Add `'archived'` to `ck_workspaces_status` | Dedicated `POST .../archive` with `confirm=true`; restore deferred; downgrade refuses when `'archived'` rows exist | **Approved** |
+| **WD-03** | Authorize narrow migration `20261214_0007_workspace_rbac_functions.py` | **Option A** — Narrow `SECURITY DEFINER` lifecycle fns | Least-privilege grants; revoke direct `agentcloud_app` `UPDATE` on `workspaces`; enforce `FORCE RLS` + atomic locking | **Approved** |
+| **WD-04** | MVP member addition without SMTP | **Option A** — Exact-match normalized email lookup | Existing verified active users only; anti-enumeration `404`; no directory search | **Approved** |
+| **WD-05** | Unauthorized workspace HTTP status | **Option A** — `404` non-member/inactive, `403` insufficient role | Prevents workspace UUID enumeration | **Approved** |
+| **WD-06** | Dedicated ownership transfer endpoint (single-owner MVP) | **Option A** — `POST .../transfer-ownership` | Outgoing owner → `admin`; self-transfer `422`; generic `PATCH`/`DELETE` of owner `403` | **Approved** |
+| **WD-07** | Immediate membership activation without target-user consent | **Option A** — Controlled MVP/customer pilot only | Owner obtains consent out-of-band; in-app membership acceptance **mandatory before open public signup** | **Approved** |
+| **WD-08** | Recovery policy for orphaned workspaces | **Option A** — Defer enterprise recovery tooling | Fail closed (`404`/`403`); no automatic promotion; recovery only via separately authorized & audited support procedure | **Approved** |
+
+### Additional Mandatory Phase 3B.3B Implementation Gates (`WR-B01`–`WR-B05`)
+
+- **WR-B01 — Audit authenticity:** Prevent direct `agentcloud_app` insertion of fabricated workspace mutation success events (`REVOKE INSERT` on `public.audit_events` or tightly enforce non-spoofable policy); all 7 workspace mutations persist audit atomically inside `SECURITY DEFINER` functions; preserve auth audit contracts.
+- **WR-B02 — Audit visibility:** Restrict `audit_events_select` RLS at the PG16 boundary to active eligible `owner` / `admin` only (do not defer DB enforcement even though the audit-viewing API is deferred).
+- **WR-B03 — Trusted identity boundary:** Document that `app.current_user_id` / `app.current_workspace_id` depend on the trusted application runtime boundary; verify HTTP requests cannot override actor identity; test missing/malformed/mismatched context; do not claim protection against compromised DB runtime credentials.
+- **WR-B04 — Lock privileges & migration safety:** Verify exact PG16 privileges required for `FOR UPDATE` / `FOR SHARE`; deterministic locking + post-lock revalidation; test `upgrade` → `downgrade` → `upgrade` on `agentcloud_test`; downgrade restores exact prior grants, policies, and function definitions and refuses when `'archived'` rows exist.
+- **WR-B05 — Final API contract defaults:** Self-transfer `422`; generic `PATCH`/`DELETE` on `owner` `403`; repeated authorized revocation `200` (no duplicate audit); same-role update `200` (no duplicate audit); member `email` visible to `owner`/`admin` only; unauthorized `include_revoked` `403`; archival requires explicit `confirm=true`; enforce/fail-closed on single active owner invariant; verify rollback & pooled connection cleanup on cancellation.
 
 ---
 

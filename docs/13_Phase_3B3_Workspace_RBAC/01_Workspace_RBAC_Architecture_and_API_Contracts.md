@@ -1,9 +1,11 @@
 # Phase 3B.3 Workspace RBAC Architecture and API Contracts
 
-**Status:** Phase 3B.3A Design Proposal — **Revised Post Independent Review** (Docs-Only — Pending Re-Review & Founder Approval)  
-**Database Revision:** `20261214_0006` (migration `20261214_0007` proposed below, **NOT** created or executed)  
-**Reviewed Prior Head SHA:** `04193dcd0976a073e15ed60a0d8dd08f6de248c6`  
+**Status:** Phase 3B.3A **Accepted & Closed** — Approved by Founder 14 December 2026 (`WD-01`–`WD-08`; `WR-B01`–`WR-B05` enforced in 3B.3B)  
+**Database Revision:** `20261214_0006` (migration `20261214_0007` authorized for Phase 3B.3B)  
+**Reviewed Head SHA:** `5e4ce6fb879c3586bb53a42a3392f292962dd183`  
 **Date:** 14 December 2026
+
+> **Trusted Identity Boundary (`WR-B03`):** Transaction-local PostgreSQL settings (`app.current_user_id`, `app.current_workspace_id`) are **not** inherently tamper-proof against a compromised database runtime credential or arbitrary SQL execution. They enforce tenant isolation on top of the trusted FastAPI application runtime boundary (which strictly derives actor identity from the verified JWT + active local session and never from request bodies, headers, path params, or query params).
 
 ---
 
