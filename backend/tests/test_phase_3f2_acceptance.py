@@ -705,7 +705,14 @@ def test_sf_f04_pi_r01_deterministic_entitlement_grant_revoke_both_orders(monkey
             assert barrier_locked.wait(timeout=5.0)
             with ops_engine_2.begin() as c:
                 c.execute(
-                    text("SELECT * FROM public.ops_grant_agent_entitlement(:w, 'cfo_agent', 'trial', now() + interval '14 days', 'ci-op-2', 'order-a-grant')"),
+                    text(
+                        """
+                        SELECT public.ops_grant_agent_entitlement(
+                            :w, 'cfo_agent', 'trial', 'ci-op-2', 'pilot_manual',
+                            now(), now() + interval '14 days', 'order-a-grant', false
+                        )
+                        """
+                    ),
                     {"w": ws_id},
                 )
             outcomes["tx2"] = "granted"
