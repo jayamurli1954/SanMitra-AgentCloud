@@ -106,10 +106,37 @@
 8. **MongoDB vs. PostgreSQL 16 boundary:** Keep clean API/adapter boundary between LegalMitra (MongoDB `legal_*`, `rag_*`) and AgentCloud (PostgreSQL 16 + RLS). `#16` has zero DB dependency and integrates cleanly as a pure stateless service.
 9. **Live integration tests:** Stage 3–6 and RAG tests currently use in-memory `FakeCollection` mocks; require real integration tests before production claims.
 10. **Cost/API disclosure:** `#1`/`#6` LLM synthesis needs `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`; semantic RAG needs non-`hash` embeddings; Tavily needs `TAVILY_API_KEY`.
+11. **Diary failure-handling defects:** Legacy `GET/POST /api/v1/legal/diary` (`legal_compat/router.py:2154-2226`) stores standalone `{entry_id, title, content, tags}` without `matter_id` linkage or structured error/retry handling; verify failure-handling paths before AgentCloud exposure.
+12. **Statutory calendar rule accuracy & applicability:** `compliance_calendar.py` encodes standard due dates only (no QRMP/IFF, no live extension notifications, no client filing-status tracking). Professional verification of rule accuracy, statutory exceptions, and government extensions is mandatory; always surface `EXTENSION_NOTE`.
+
+*Eligibility is not production readiness. An AgentCloud adapter alone does not resolve vulnerabilities inside existing LegalMitra endpoints.*
 
 ---
 
-## 6. Test Evidence Summary (`D:\sanmitra_unified-Next\tests\`)
+## 6. Founder Decision Register
+
+| ID | Decision | Status | Date |
+|---|---|---|---|
+| **LDR-01** | Adopt strict **Reuse First — No New Domain Development** policy for all 20 Legal AI agents; zero obligation to reach 20. | Approved | 14 Dec 2026 |
+| **LDR-02** | Retain **5 R1** (#1, #2, #3, #13, #14) and **3 LegalMitra R2** (#6, #11, #19) agents; hold **1 R4** (#7); exclude **10 R3** (#4, #5, #8, #9, #10, #12, #15, #17, #18, #20). | Approved | 14 Dec 2026 |
+| **LDR-03** | Approve cross-product reuse of `app/modules/office_ai/agents/compliance_calendar.py` as **Agent #16 — Statutory Tax & Payroll Compliance Calendar Agent (R2 — Shared)** for Finance, CA, and Legal Advisor workforces with independent entitlements and zero duplication. | Approved | 14 Dec 2026 |
+| **LDR-04** | Preserve the **finance-first AgentCloud roadmap**; Legal AI agent implementation remains deferred and separately gated. | Approved | 14 Dec 2026 |
+| **LDR-05** | Keep `D:\sanmitra_unified-Next` strictly read-only; zero new domain engines or expenditure (**₹0 / $0**). | Approved | 14 Dec 2026 |
+
+---
+
+## 7. Future Legal Vertical Implementation Sequence (Deferred — Not Authorized Yet)
+
+1. Complete AgentCloud core platform phases (**3B.2C → 3B.2D → 3B.2E → 3B.2F**) and **CFO Agent MVP** (finance-first priority).
+2. Remediate mandatory LegalMitra security gates (§5 items 1–12) before exposing any endpoint.
+3. Expose shared **#16 Statutory Tax & Payroll Compliance Calendar Agent** via a stateless common AgentCloud adapter (serves Finance, CA & Legal independently).
+4. Expose **R1 agents** (#1, #2, #3, #13, #14) via common AgentCloud API adapters with per-agent entitlements.
+5. Wire and verify **R2 agents** (#6, #11, #19) including `workflow_adapters.py` RAG connection and honest v1 disclosures.
+6. Re-evaluate **R4 (#7 Case Law Monitoring)** only if verified watchlists/alerts exist without new domain development.
+
+---
+
+## 8. Test Evidence Summary (`D:\sanmitra_unified-Next\tests\`)
 
 - **38** matching legal/RAG/doc test files totaling **295** `def test_` functions (in-memory mocks for Stage 3–6 and RAG; HTTP auth/tenancy tests in `test_legal_auth.py` [22]).
 - `compliance_calendar.py` verified in `tests/test_office_ai_agents.py:206-247`.

@@ -40,6 +40,7 @@ See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01
 - [`docs/03_Architecture/18_AgentCloud_Technical_Architecture_Draft.md`](docs/03_Architecture/18_AgentCloud_Technical_Architecture_Draft.md)
 - [`docs/07_Reuse_Validation/11_Phase_2_Acceptance_Report.md`](docs/07_Reuse_Validation/11_Phase_2_Acceptance_Report.md)
 - [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md)
+- [`docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md`](docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md) — approved strict reuse-only 9-agent Legal AI Workforce portfolio (deferred behind finance-first roadmap).
 
 ## Repository
 
