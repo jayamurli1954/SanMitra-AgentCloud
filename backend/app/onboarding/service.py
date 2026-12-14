@@ -104,7 +104,13 @@ def get_onboarding_status(session: Session, *, actor_user_id: uuid.UUID) -> Onbo
     summaries: list[OnboardingWorkspaceSummary] = []
     any_entitled = False
     for r in ws_rows:
-        ws_agents = list_workspace_agents(session, actor_user_id=actor_user_id, workspace_id=r["id"])
+        # ON-R02: Skip workspaces that become archived/revoked between discovery and agent lookup.
+        try:
+            ws_agents = list_workspace_agents(session, actor_user_id=actor_user_id, workspace_id=r["id"])
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_404_NOT_FOUND:
+                continue
+            raise
         agent_summaries = _agent_items_to_summary(ws_agents.items)
         if any(a.entitled for a in agent_summaries):
             any_entitled = True
@@ -144,84 +150,95 @@ def create_or_resume_onboarding_workspace(
     - Otherwise atomically creates the workspace + owner membership via create_workspace_with_owner().
     - Never auto-grants paid or trial entitlements.
     """
-    # Pre-workspace discovery: find caller's active workspace IDs via memberships_select RLS,
-    # then bind app.current_workspace_id per candidate to match slug under workspaces_tenant_select.
-    set_transaction_tenant_context(session, user_id=actor_user_id)
-    candidate_ids = [
-        r[0]
-        for r in session.execute(
-            text(
-                """
-                SELECT m.workspace_id
-                  FROM public.workspace_memberships AS m
-                 WHERE m.user_id = :uid
-                   AND m.status = 'active'
-                 ORDER BY m.created_at ASC, m.id ASC
-                """
-            ),
-            {"uid": actor_user_id},
-        ).all()
-    ]
-    existing = None
-    for cand_wid in candidate_ids:
-        set_transaction_tenant_context(session, user_id=actor_user_id, workspace_id=cand_wid)
-        hit = session.execute(
-            text(
-                """
-                SELECT w.id, w.name, w.slug, w.country_code, w.base_currency,
-                       w.timezone, w.locale, w.fy_start_month, m.role AS my_role, w.created_at
-                  FROM public.workspaces AS w
-                  JOIN public.workspace_memberships AS m
-                    ON m.workspace_id = w.id AND m.user_id = :uid AND m.status = 'active'
-                 WHERE w.id = :wid
-                   AND w.status = 'active'
-                   AND w.slug = :slug
-                """
-            ),
-            {"uid": actor_user_id, "wid": cand_wid, "slug": payload.slug},
-        ).mappings().one_or_none()
-        if hit is not None:
-            existing = hit
-            break
+    def _find_authorized_workspace_by_slug() -> object | None:
+        set_transaction_tenant_context(session, user_id=actor_user_id)
+        candidate_ids = [
+            r[0]
+            for r in session.execute(
+                text(
+                    """
+                    SELECT m.workspace_id
+                      FROM public.workspace_memberships AS m
+                     WHERE m.user_id = :uid
+                       AND m.status = 'active'
+                     ORDER BY m.created_at ASC, m.id ASC
+                    """
+                ),
+                {"uid": actor_user_id},
+            ).all()
+        ]
+        for cand_wid in candidate_ids:
+            set_transaction_tenant_context(session, user_id=actor_user_id, workspace_id=cand_wid)
+            hit = session.execute(
+                text(
+                    """
+                    SELECT w.id, w.name, w.slug, w.country_code, w.base_currency,
+                           w.timezone, w.locale, w.fy_start_month, m.role AS my_role, w.created_at
+                      FROM public.workspaces AS w
+                      JOIN public.workspace_memberships AS m
+                        ON m.workspace_id = w.id AND m.user_id = :uid AND m.status = 'active'
+                     WHERE w.id = :wid
+                       AND w.status = 'active'
+                       AND w.slug = :slug
+                    """
+                ),
+                {"uid": actor_user_id, "wid": cand_wid, "slug": payload.slug},
+            ).mappings().one_or_none()
+            if hit is not None:
+                return hit
+        return None
+
+    existing = _find_authorized_workspace_by_slug()
 
     created = False
     if existing is None:
         try:
-            ws_id = session.execute(
+            with session.begin_nested():
+                ws_id = session.execute(
+                    text(
+                        """
+                        SELECT public.create_workspace_with_owner(
+                            :name, :slug, :country_code, :base_currency, :timezone, :locale, :fy_start_month
+                        )
+                        """
+                    ),
+                    {
+                        "name": payload.name,
+                        "slug": payload.slug,
+                        "country_code": payload.country_code,
+                        "base_currency": payload.base_currency,
+                        "timezone": payload.timezone,
+                        "locale": payload.locale,
+                        "fy_start_month": payload.fy_start_month,
+                    },
+                ).scalar_one()
+        except DBAPIError as exc:
+            orig = getattr(exc, "orig", None)
+            if getattr(orig, "sqlstate", None) == "23505":
+                # ON-R01: Recover gracefully if a concurrent request by the SAME user just created this slug.
+                recovered = _find_authorized_workspace_by_slug()
+                if recovered is not None:
+                    existing = recovered
+                else:
+                    raise _map_workspace_db_error(exc) from exc
+            else:
+                raise _map_workspace_db_error(exc) from exc
+        else:
+            created = True
+            set_transaction_tenant_context(session, user_id=actor_user_id, workspace_id=ws_id)
+            existing = session.execute(
                 text(
                     """
-                    SELECT public.create_workspace_with_owner(
-                        :name, :slug, :country_code, :base_currency, :timezone, :locale, :fy_start_month
-                    )
+                    SELECT w.id, w.name, w.slug, w.country_code, w.base_currency,
+                           w.timezone, w.locale, w.fy_start_month, m.role AS my_role, w.created_at
+                      FROM public.workspaces AS w
+                      JOIN public.workspace_memberships AS m
+                        ON m.workspace_id = w.id AND m.user_id = :uid AND m.status = 'active'
+                     WHERE w.id = :wid AND w.status = 'active'
                     """
                 ),
-                {
-                    "name": payload.name,
-                    "slug": payload.slug,
-                    "country_code": payload.country_code,
-                    "base_currency": payload.base_currency,
-                    "timezone": payload.timezone,
-                    "locale": payload.locale,
-                    "fy_start_month": payload.fy_start_month,
-                },
-            ).scalar_one()
-        except DBAPIError as exc:
-            raise _map_workspace_db_error(exc) from exc
-        created = True
-        set_transaction_tenant_context(session, user_id=actor_user_id, workspace_id=ws_id)
-        existing = session.execute(
-            text(
-                """
-                SELECT w.id, w.name, w.slug, w.country_code, w.base_currency,
-                       w.timezone, w.locale, w.fy_start_month, m.role AS my_role, w.created_at
-                  FROM public.workspaces AS w
-                  JOIN public.workspace_memberships AS m
-                    ON m.workspace_id = w.id AND m.user_id = :uid AND m.status = 'active'
-                 WHERE w.id = :wid AND w.status = 'active'
-                """
-            ),
-            {"uid": actor_user_id, "wid": ws_id},
-        ).mappings().one()
+                {"uid": actor_user_id, "wid": ws_id},
+            ).mappings().one()
 
     ws_agents = list_workspace_agents(session, actor_user_id=actor_user_id, workspace_id=existing["id"])
     agent_summaries = _agent_items_to_summary(ws_agents.items)

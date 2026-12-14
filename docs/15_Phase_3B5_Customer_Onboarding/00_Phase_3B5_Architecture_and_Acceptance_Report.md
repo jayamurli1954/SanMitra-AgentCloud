@@ -30,13 +30,13 @@ Onboarding state is **derived dynamically from existing authoritative PostgreSQL
 
 ---
 
-## 3. `ED-F03` Residual Provisioning Acceptance Closure
+## 3. `ED-F03` & `ON-R01`–`ON-R03` Dispositions
 
-All residual provisioning tests from Phase 3B.4 review are included in `backend/tests/test_customer_onboarding_3b5.py`:
-- **Grant audit-failure rollback (`SQLSTATE 53300`):** Verified zero entitlement row persisted when `public.audit_events` trigger raises during `ops_grant_agent_entitlement()`.
-- **Concurrent `grant`/`grant` race:** Serialized under `workspaces FOR UPDATE`; exactly 1 succeeds and 1 receives `23505` (`ENTITLEMENT_ALREADY_ACTIVE`).
-- **Explicit `indefinite=True` & `db_session_user`:** Verified `valid_until IS NULL`, `indefinite=True`, and `db_session_user='agentcloud_entitlement_ops'` recorded authentically (`actor_type='platform_admin'`, `actor_user_id=NULL`).
-- **Exact `0008` ↔ `0007` catalogue restoration:** Verified `reupgraded_0008 == upgraded_0008` across functions, policies, and table grants.
+- **`ON-R01` (Concurrent Onboarding Idempotency — Resolved):** `create_or_resume_onboarding_workspace()` wraps `create_workspace_with_owner()` in a savepoint (`begin_nested()`). On `SQLSTATE 23505`, it re-checks authorized workspaces for `slug`: same-user concurrent retry returns `200` (`created=false`) without altering settings; cross-tenant slug still fails `409 Conflict`.
+- **`ON-R02` (Onboarding Discovery Consistency — Resolved):** `get_onboarding_status()` skips workspaces that return `404` during discovery instead of failing the full status response. Status is explicitly informational (not an execution authorization boundary).
+- **`ON-R03` (`ED-F03` Coverage Accuracy):**
+  - *Completed in 3B.5:* Grant audit-failure rollback (`SQLSTATE 53300`), revoke audit-failure rollback (3B.4), concurrent `grant`/`grant` race (`23505`), explicit `indefinite=True`, `db_session_user` attribution, `0008` re-upgrade equality.
+  - *Carried forward to Phase 3B.6:* Concurrent `grant`/`revoke` serialization, concurrent entitlement/membership revocation vs authZ checks, and exact original `0007` catalogue restoration (incl. `column_privileges`, `ops_*` `EXECUTE`, `schema_privs`, `role_attrs`). Commercial provisioning remains restricted to dev/test until Phase 3B.6 passes.
 
 ---
 

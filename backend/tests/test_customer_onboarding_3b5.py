@@ -361,3 +361,75 @@ def test_edf03_grant_audit_rollback_indefinite_and_concurrency(pg_env) -> None:
             s.commit()
     finally:
         ops_engine.dispose()
+
+
+@requires_pg
+def test_onr01_concurrent_onboarding_idempotency_and_onr02_graceful_omission(pg_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    migrator, app_engine, auth_sync_engine = pg_env
+    from app.onboarding import service as onb_service
+    from app.workspaces.schemas import WorkspaceCreateRequest
+
+    email = f"onr01-{uuid.uuid4().hex[:8]}@example.com"
+    with Session(auth_sync_engine) as s:
+        uid = s.execute(
+            text("SELECT public.upsert_identity_user('local_test', :sub, :email, 'ONR01 User', true)"),
+            {"sub": f"sub-onr01-{uuid.uuid4().hex[:8]}", "email": email},
+        ).scalar_one()
+        s.commit()
+
+    # ON-R01: Simultaneous same-user onboarding requests with same slug -> both succeed,
+    # exactly 1 created=True, 1 created=False, 1 workspace, 1 owner membership, 1 audit event.
+    slug = f"onr01-{uuid.uuid4().hex[:8]}"
+    payload = WorkspaceCreateRequest(name="Race Onb Co", slug=slug)
+    barrier = threading.Barrier(2)
+    results: list[tuple[bool, uuid.UUID]] = []
+    errors: list[Exception] = []
+    lk = threading.Lock()
+
+    def _run_onb() -> None:
+        eng = create_database_engine(APP_URL, environment="test")
+        try:
+            with Session(eng) as s:
+                barrier.wait(timeout=10)
+                res = onb_service.create_or_resume_onboarding_workspace(s, actor_user_id=uid, payload=payload)
+                s.commit()
+                with lk:
+                    results.append((res.created, res.workspace.id))
+        except Exception as exc:
+            with lk:
+                errors.append(exc)
+        finally:
+            eng.dispose()
+
+    t1 = threading.Thread(target=_run_onb)
+    t2 = threading.Thread(target=_run_onb)
+    t1.start()
+    t2.start()
+    t1.join(timeout=15)
+    t2.join(timeout=15)
+    assert not errors, f"Unexpected concurrent onboarding errors: {errors}"
+    assert len(results) == 2
+    assert results[0][1] == results[1][1]
+    assert sorted(r[0] for r in results) == [False, True]
+    ws_id = results[0][1]
+
+    with Session(migrator) as s:
+        assert s.execute(text("SELECT count(*) FROM public.workspaces WHERE slug = :slug"), {"slug": slug}).scalar_one() == 1
+        assert s.execute(text("SELECT count(*) FROM public.workspace_memberships WHERE workspace_id = :wid"), {"wid": ws_id}).scalar_one() == 1
+        assert s.execute(text("SELECT count(*) FROM public.audit_events WHERE workspace_id = :wid AND event_type = 'workspace.created'"), {"wid": ws_id}).scalar_one() == 1
+
+    # ON-R02: Workspace returning 404 during agent lookup is safely omitted without failing status.
+    from fastapi import HTTPException
+
+    def _fake_404(*args, **kwargs):
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    monkeypatch.setattr(onb_service, "list_workspace_agents", _fake_404)
+    with Session(app_engine) as s:
+        st = onb_service.get_onboarding_status(s, actor_user_id=uid)
+        assert st.stage == "workspace_required"
+        assert st.workspaces == []
+
+    with Session(migrator) as s:
+        s.execute(text("DELETE FROM public.workspaces WHERE id = :wid"), {"wid": ws_id})
+        s.commit()
