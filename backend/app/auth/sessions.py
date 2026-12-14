@@ -10,6 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
+from app.auth.audit import AuthAuditPersistenceError, _insert_auth_audit_event_on_session
 from app.auth.provider import (
     AuthConfigurationError,
     AuthError,
@@ -26,7 +27,7 @@ MAX_SESSION_LIFETIME_SECONDS = 604_800
 _REGISTER_SIG = "public.register_auth_session(text,text,text,timestamptz,integer)"
 _RESOLVE_SIG = "public.resolve_active_session(text,text,text)"
 _REVOKE_SIG = "public.revoke_auth_session(text,text,text,text,timestamptz)"
-_REVOKE_ALL_SIG = "public.revoke_all_user_sessions(text,text,text)"
+_REVOKE_ALL_SIG = "public.revoke_all_user_sessions(text,text,text,timestamptz,text)"
 _DISABLED_STATUSES = frozenset({"suspended", "deleted"})
 
 
@@ -213,9 +214,16 @@ def _translate_db_error(exc: DBAPIError) -> AuthError:
     if sqlstate == "42501":
         if "USER_NOT_ACTIVE" in msg:
             return AccountDisabledError("Account is not active.")
+        if "SESSION_EXPIRED" in msg:
+            return SessionExpiredError("Session has expired.")
+        if "SESSION_NOT_ACTIVE" in msg or "SESSION_REVOKED_BY_CUTOFF" in msg:
+            return SessionRevokedError("Session has been revoked.")
         return AuthConfigurationError("Insufficient session database privileges.")
-    if sqlstate == "P0002" and "USER_NOT_FOUND" in msg:
-        return InvalidTokenError("Authenticated account was not found.")
+    if sqlstate == "P0002":
+        if "SESSION_NOT_FOUND" in msg:
+            return SessionRevokedError("Session is not registered or active.")
+        if "USER_NOT_FOUND" in msg:
+            return InvalidTokenError("Authenticated account was not found.")
     if sqlstate == "23505" and "SESSION_OWNERSHIP_CONFLICT" in msg:
         return SessionConflictError("Session ownership conflict.")
     if sqlstate == "22023":
@@ -264,21 +272,52 @@ def _register_session_sync(
                     p_max_lifetime_seconds=max_lifetime_seconds,
                 )
             ).one()
+
+            session_id, user_id, status_val, auth_at, expires_at, outcome = row
+            if outcome in ("revoked", "revoked_by_cutoff") or status_val == "revoked":
+                session.commit()
+                raise SessionRevokedError("Session has been revoked.")
+            if outcome in ("expired", "expired_at_registration") or status_val == "expired":
+                session.commit()
+                raise SessionExpiredError("Session has expired.")
+            if session_id is None or outcome not in ("created", "existing_active") or status_val != "active":
+                session.rollback()
+                raise SessionRevokedError("Session is not active.")
+
+            # FE-02 / FC-E01: Unconditional atomic session registration + mandatory audit in the SAME
+            # SQLAlchemy transaction. If audit insert fails, BOTH roll back — no unaudited active
+            # session can ever be committed or become visible.
+            audit_event = (
+                "auth.session.created" if outcome == "created" else "auth.session.reused"
+            )
+            try:
+                _insert_auth_audit_event_on_session(
+                    session,
+                    event_type=audit_event,
+                    outcome="success",
+                    actor_type="user",
+                    actor_user_id=user_id,
+                    target_type="auth_session",
+                    target_id=session_id,
+                    metadata={
+                        "provider": claims.provider.strip(),
+                        "session_outcome": "active",
+                    },
+                )
+            except (DBAPIError, ValueError, AuthConfigurationError) as exc:
+                session.rollback()
+                raise AuthAuditPersistenceError(
+                    "Authentication audit storage unavailable."
+                ) from exc
+
             session.commit()
-        except AuthConfigurationError:
-            session.rollback()
+        except (AuthConfigurationError, AuthAuditPersistenceError, SessionRevokedError, SessionExpiredError):
+            if session.in_transaction():
+                session.rollback()
             raise
         except DBAPIError as exc:
             session.rollback()
             raise _translate_db_error(exc) from exc
-
-    session_id, user_id, status_val, auth_at, expires_at, outcome = row
-    if outcome in ("revoked", "revoked_by_cutoff") or status_val == "revoked":
-        raise SessionRevokedError("Session has been revoked.")
-    if outcome in ("expired", "expired_at_registration") or status_val == "expired":
-        raise SessionExpiredError("Session has expired.")
-    if session_id is None or outcome not in ("created", "existing_active") or status_val != "active":
-        raise SessionRevokedError("Session is not active.")
 
     return ActiveSessionRecord(
         session_id=session_id,
@@ -410,6 +449,7 @@ def _revoke_all_sessions_sync(
     app_engine: Engine,
     *,
     claims: VerifiedClaims,
+    authenticated_at: datetime,
     reason: str,
 ) -> int:
     with Session(app_engine) as session:
@@ -421,12 +461,16 @@ def _revoke_all_sessions_sync(
                     SELECT public.revoke_all_user_sessions(
                         :p_auth_provider,
                         :p_provider_subject,
+                        :p_provider_session_id,
+                        :p_authenticated_at,
                         :p_reason
                     )
                     """
                 ).bindparams(
                     p_auth_provider=claims.provider.strip(),
                     p_provider_subject=claims.subject.strip(),
+                    p_provider_session_id=claims.session_id.strip(),
+                    p_authenticated_at=authenticated_at,
                     p_reason=reason,
                 )
             ).scalar_one()
@@ -451,6 +495,9 @@ async def register_session_from_access_token(
     """
     Verify JWT + authoritative provider user state, validate session_created_at,
     and register (or idempotently resolve) an active application session (IS-03 / D-IMP05).
+
+    FC-E01 / FE-02: Unconditionally inserts mandatory `auth.session.created` /
+    `auth.session.reused` inside the EXACT SAME SQLAlchemy transaction (no bypass parameter).
 
     Contract (DI-R03): Requires a previously synchronized local `public.users` row created
     via Phase 3B.2C (`sync_identity_from_access_token`). Does NOT implicitly create users.
@@ -539,15 +586,23 @@ async def logout_all_sessions_from_access_token(
     provider: AuthProvider,
     app_engine: Engine,
     reason: str = "user_logout_all",
+    clock_skew_seconds: int = 30,
 ) -> LogoutAllResult:
     """
-    Atomically advance users.session_revoked_after via post-lock clock_timestamp(),
-    revoke all unexpired active sessions, commit locally, then best-effort global provider logout.
+    Validate authoritative `session_created_at`, atomically verify active initiating session
+    and advance users.session_revoked_after inside a single serialized DB transaction (E-02),
+    then perform bounded best-effort global provider logout.
     """
     claims = await provider.verify_access_token(access_token)
+    auth_at = _require_canonical_session_created_at(claims, clock_skew_seconds=clock_skew_seconds)
 
     revoked_count = await anyio.to_thread.run_sync(
-        lambda: _revoke_all_sessions_sync(app_engine, claims=claims, reason=reason)
+        lambda: _revoke_all_sessions_sync(
+            app_engine,
+            claims=claims,
+            authenticated_at=auth_at,
+            reason=reason,
+        )
     )
 
     try:

@@ -168,8 +168,13 @@ def test_public_auth_exports_and_no_routes_mounted() -> None:
     assert "logout_all_sessions_from_access_token" in auth_pkg.__all__
     assert "_register_session_sync" not in auth_pkg.__all__
     assert "_revoke_session_sync" not in auth_pkg.__all__
-    paths = set(app.openapi()["paths"].keys())
-    assert not any(path.startswith("/api/v1/auth") for path in paths)
+    auth_paths = {path for path in app.openapi()["paths"] if path.startswith("/api/v1/auth")}
+    assert auth_paths == {
+        "/api/v1/auth/session",
+        "/api/v1/auth/me",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -438,11 +443,26 @@ def test_logout_all_cutoff_same_second_and_count_sd_03_sd_04(pg_engines) -> None
     with pytest.raises(SessionRevokedError):
         asyncio.run(register_session_from_access_token(tok_same_sec, provider=provider, app_engine=app_engine))
 
-    # Subsequent logout-all is monotonic and returns 0 newly revoked.
+    # E-02: Replaying logout-all with the now-revoked initiating token MUST fail closed!
+    with pytest.raises(SessionRevokedError):
+        asyncio.run(logout_all_sessions_from_access_token(tok2, provider=provider, app_engine=app_engine))
+
+    # A brand-new post-cutoff session can perform logout-all (monotonic cutoff, 0 others active).
+    # FC-E03: Derive post_cutoff deterministically from the persisted DB cutoff c1 rather than
+    # `now + 1s`, eliminating wall-clock second-rollover flakiness against clock_timestamp().
     with Session(migrator) as s:
         c1 = s.execute(text("SELECT session_revoked_after FROM public.users WHERE id=:uid").bindparams(uid=uid)).scalar_one()
-    out2 = asyncio.run(logout_all_sessions_from_access_token(tok2, provider=provider, app_engine=app_engine))
-    assert out2.revoked_active_count == 0
+    post_cutoff = c1.replace(microsecond=0) + timedelta(seconds=1)
+    tok_new, _ = _mint(
+        provider,
+        subject=sub,
+        email=em,
+        session_created_at=post_cutoff,
+        issued_at=post_cutoff,
+    )
+    asyncio.run(register_session_from_access_token(tok_new, provider=provider, app_engine=app_engine))
+    out2 = asyncio.run(logout_all_sessions_from_access_token(tok_new, provider=provider, app_engine=app_engine))
+    assert out2.revoked_active_count == 1
     with Session(migrator) as s:
         c2 = s.execute(text("SELECT session_revoked_after FROM public.users WHERE id=:uid").bindparams(uid=uid)).scalar_one()
     assert c2 >= c1
@@ -628,12 +648,13 @@ def test_deterministic_concurrency_and_lock_wait_cutoff_di_r04(pg_engines) -> No
     with pytest.raises(SessionRevokedError):
         asyncio.run(register_session_from_access_token(tok_race, provider=provider, app_engine=app_engine))
 
-    # 3. Logout-all waiting on user-row lock MUST capture post-lock clock_timestamp() (SD-R02 / DI-R04).
+    # 3. Logout-all waiting on user-row lock MUST capture post-lock clock_timestamp() (SD-R02 / DI-R04 / E-02).
+    tok_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
+    asyncio.run(register_session_from_access_token(tok_la, provider=provider, app_engine=app_engine))
     lock_conn = migrator.connect()
     tx = lock_conn.begin()
     try:
         lock_conn.execute(text("SELECT id FROM public.users WHERE id = :uid FOR UPDATE").bindparams(uid=uid))
-        tok_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(
                 lambda: asyncio.run(
@@ -688,7 +709,9 @@ def test_fa_d01_reg_vs_logout_all_resolve_vs_revocation_and_expiry_vs_revocation
     uid, sub, em = _create_user(auth_sync_engine)
     now = datetime.now(UTC).replace(microsecond=0)
 
-    # 1. Registration vs logout-all (Barrier): after both finish, session MUST NOT resolve active.
+    # 1. Registration vs logout-all (Barrier): initiate logout-all with an active session!
+    tok_active_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
+    asyncio.run(register_session_from_access_token(tok_active_la, provider=provider, app_engine=app_engine))
     tok_reg_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
     barrier = threading.Barrier(2)
 
@@ -703,7 +726,7 @@ def test_fa_d01_reg_vs_logout_all_resolve_vs_revocation_and_expiry_vs_revocation
     def _logout_all() -> int:
         barrier.wait()
         return asyncio.run(
-            logout_all_sessions_from_access_token(tok_reg_la, provider=provider, app_engine=app_engine)
+            logout_all_sessions_from_access_token(tok_active_la, provider=provider, app_engine=app_engine)
         ).revoked_active_count
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -749,15 +772,19 @@ def test_fa_d01_reg_vs_logout_all_resolve_vs_revocation_and_expiry_vs_revocation
         barrier_exp.wait()
         return asyncio.run(logout_session_from_access_token(tok_exp, provider=provider, app_engine=app_engine)).outcome
 
-    def _all_logout() -> int:
+    def _all_logout_expired() -> str:
         barrier_exp.wait()
-        return asyncio.run(logout_all_sessions_from_access_token(tok_exp, provider=provider, app_engine=app_engine)).revoked_active_count
+        try:
+            asyncio.run(logout_all_sessions_from_access_token(tok_exp, provider=provider, app_engine=app_engine))
+            return "unexpected_ok"
+        except SessionExpiredError:
+            return "expired"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(_single_logout)
-        f2 = pool.submit(_all_logout)
+        f2 = pool.submit(_all_logout_expired)
         assert f1.result() == "already_expired"
-        assert f2.result() == 0
+        assert f2.result() == "expired"
 
     with Session(migrator) as s:
         st, rev_at = s.execute(

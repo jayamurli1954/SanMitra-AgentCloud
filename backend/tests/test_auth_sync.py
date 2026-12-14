@@ -278,8 +278,13 @@ def test_settings_reads_auth_sync_database_url(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_no_auth_routes_mounted_in_phase_3b2c() -> None:
-    paths = set(app.openapi()["paths"].keys())
-    assert not any(path.startswith("/api/v1/auth") for path in paths)
+    auth_paths = {path for path in app.openapi()["paths"] if path.startswith("/api/v1/auth")}
+    assert auth_paths == {
+        "/api/v1/auth/session",
+        "/api/v1/auth/me",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }
 
 
 # ---------------------------------------------------------------------------

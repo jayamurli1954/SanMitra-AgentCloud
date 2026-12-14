@@ -8,8 +8,11 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
+from app.api.v1.auth import router as auth_router
 from app.auth.dependencies import build_auth_provider
+from app.auth.sync import create_auth_sync_engine
 from app.core.config import get_settings, validate_auth_settings
+from app.db.session import create_database_engine
 
 logger = logging.getLogger("agentcloud")
 
@@ -71,6 +74,16 @@ def create_app() -> FastAPI:
             application.state.auth_provider = build_auth_provider(settings)
         else:
             application.state.auth_provider = None
+        application.state.app_db_engine = (
+            create_database_engine(settings.database_url, environment=settings.environment)
+            if settings.database_url
+            else None
+        )
+        application.state.auth_sync_db_engine = (
+            create_auth_sync_engine(settings.auth_sync_database_url, environment=settings.environment)
+            if settings.auth_sync_database_url
+            else None
+        )
         try:
             yield
         finally:
@@ -78,10 +91,16 @@ def create_app() -> FastAPI:
             if provider is not None:
                 await provider.aclose()
                 application.state.auth_provider = None
+            for attr in ("app_db_engine", "auth_sync_db_engine"):
+                eng = getattr(application.state, attr, None)
+                if eng is not None:
+                    eng.dispose()
+                    setattr(application.state, attr, None)
 
     application = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
     application.add_middleware(SafeErrorMiddleware)
     application.include_router(health_router, prefix="/api")
+    application.include_router(auth_router, prefix="/api")
     return application
 
 
