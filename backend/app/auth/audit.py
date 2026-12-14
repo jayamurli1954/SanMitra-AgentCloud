@@ -80,6 +80,7 @@ class _EventContract:
     target_types: frozenset[str]
     require_target_id: bool
     metadata_keys: frozenset[str]
+    required_metadata_keys: frozenset[str]
 
 
 _EVENT_CONTRACTS: dict[str, _EventContract] = {
@@ -89,6 +90,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"user"}),
         require_target_id=True,
         metadata_keys=frozenset({"provider"}),
+        required_metadata_keys=frozenset({"provider"}),
     ),
     "auth.identity.conflict": _EventContract(
         actor_types=frozenset({"system"}),
@@ -96,6 +98,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"user"}),
         require_target_id=False,
         metadata_keys=frozenset({"error_category", "http_status"}),
+        required_metadata_keys=frozenset({"error_category", "http_status"}),
     ),
     "auth.identity.disabled": _EventContract(
         actor_types=frozenset({"system"}),
@@ -103,6 +106,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"user"}),
         require_target_id=False,
         metadata_keys=frozenset({"error_category", "http_status"}),
+        required_metadata_keys=frozenset({"error_category", "http_status"}),
     ),
     "auth.session.created": _EventContract(
         actor_types=frozenset({"user"}),
@@ -110,6 +114,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"auth_session"}),
         require_target_id=True,
         metadata_keys=frozenset({"provider", "session_outcome"}),
+        required_metadata_keys=frozenset({"provider", "session_outcome"}),
     ),
     "auth.session.reused": _EventContract(
         actor_types=frozenset({"user"}),
@@ -117,6 +122,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"auth_session"}),
         require_target_id=True,
         metadata_keys=frozenset({"provider", "session_outcome"}),
+        required_metadata_keys=frozenset({"provider", "session_outcome"}),
     ),
     "auth.session.denied": _EventContract(
         actor_types=frozenset({"user", "system"}),
@@ -124,6 +130,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"auth_session", "user"}),
         require_target_id=False,
         metadata_keys=frozenset({"reason_code", "http_status"}),
+        required_metadata_keys=frozenset({"reason_code", "http_status"}),
     ),
     "auth.logout.succeeded": _EventContract(
         actor_types=frozenset({"user", "system"}),
@@ -131,6 +138,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"auth_session"}),
         require_target_id=False,
         metadata_keys=frozenset({"session_outcome", "provider_revoked"}),
+        required_metadata_keys=frozenset({"session_outcome", "provider_revoked"}),
     ),
     "auth.logout_all.succeeded": _EventContract(
         actor_types=frozenset({"user"}),
@@ -138,6 +146,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"auth_session"}),
         require_target_id=True,
         metadata_keys=frozenset({"revoked_count", "provider_revoked"}),
+        required_metadata_keys=frozenset({"revoked_count", "provider_revoked"}),
     ),
     "auth.provider.failure": _EventContract(
         actor_types=frozenset({"system"}),
@@ -145,6 +154,7 @@ _EVENT_CONTRACTS: dict[str, _EventContract] = {
         target_types=frozenset({"provider", "user"}),
         require_target_id=False,
         metadata_keys=frozenset({"error_category", "http_status"}),
+        required_metadata_keys=frozenset({"error_category", "http_status"}),
     ),
 }
 
@@ -250,6 +260,11 @@ def _insert_auth_audit_event_on_session(
         raise ValueError(f"target_id is required for event {event_type!r}")
 
     safe_meta = sanitize_auth_metadata(metadata, allowed_keys=contract.metadata_keys)
+    missing_keys = contract.required_metadata_keys - safe_meta.keys()
+    if missing_keys:
+        raise ValueError(
+            f"Missing required auth audit metadata keys for {event_type!r}: {sorted(missing_keys)}"
+        )
     meta_json = json.dumps(safe_meta, separators=(",", ":"))
 
     return session.execute(

@@ -478,12 +478,40 @@ def test_strict_sql_audit_validation_parity_fe01(pg_engines) -> None:
         "SELECT public.record_auth_audit_event(NULL, 'system', 'auth.session.denied', 'auth_session', NULL, 'denied', pg_catalog.jsonb_build_object('reason_code', pg_catalog.jsonb_build_object('nested', 1)))",
         f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', NULL, 'success', '{{\"provider\":\"local_test\"}}'::jsonb)",
     ]
+    # FC-E02: Direct SQL NULL actor_type/outcome/event_type/metadata, blank strings,
+    # missing required metadata, empty metadata, and JSON null values all fail closed with SQLSTATE 22023.
+    fc_e02_bad_sqls = [
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, NULL, 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('provider', 'local_test', 'session_outcome', 'active'))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, '   ', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('provider', 'local_test', 'session_outcome', 'active'))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, NULL, pg_catalog.jsonb_build_object('provider', 'local_test', 'session_outcome', 'active'))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', NULL, 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('provider', 'local_test', 'session_outcome', 'active'))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', NULL)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', '{{}}'::jsonb)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('provider', 'local_test'))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('provider', 'local_test', 'session_outcome', NULL))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.identity.synced', 'user', '{uid}'::uuid, 'success', '{{}}'::jsonb)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.logout_all.succeeded', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('revoked_count', 1))",
+        "SELECT public.record_auth_audit_event(NULL, 'system', 'auth.session.denied', 'auth_session', NULL, 'denied', '{}'::jsonb)",
+    ]
     with Session(app_engine) as s:
-        for stmt in bad_sqls:
+        for stmt in bad_sqls + fc_e02_bad_sqls:
             with pytest.raises(DataError) as exc_info:
                 s.execute(text(stmt))
             assert (getattr(exc_info.value.orig, "sqlstate", None) or getattr(exc_info.value.orig, "pgcode", None)) == "22023"
             s.rollback()
+
+    # Python parity: missing required metadata raises ValueError before DB call.
+    with pytest.raises(ValueError, match="Missing required auth audit metadata"):
+        record_auth_audit_event_sync(
+            app_engine,
+            event_type="auth.session.created",
+            outcome="success",
+            actor_type="user",
+            actor_user_id=uid,
+            target_type="auth_session",
+            target_id=sid,
+            metadata={"provider": "local_test"},
+        )
 
 
 @_PG_SKIP
@@ -516,7 +544,8 @@ def test_concurrent_logout_all_and_lock_wait_revocation_ei_r07(pg_engines) -> No
         ).scalar_one()
 
     # 2. Revocation occurring while logout-all waits for user-row lock -> fails closed, cutoff unchanged.
-    tok2, _ = _mint(provider, subject=sub, email=em, session_created_at=now + timedelta(seconds=1))
+    post_cutoff_2 = cutoff_after.replace(microsecond=0) + timedelta(seconds=1)
+    tok2, _ = _mint(provider, subject=sub, email=em, session_created_at=post_cutoff_2)
     asyncio.run(register_session_from_access_token(tok2, provider=provider, app_engine=app_engine))
     lock_conn = migrator.connect()
     tx = lock_conn.begin()
@@ -548,9 +577,10 @@ def test_concurrent_logout_all_and_lock_wait_revocation_ei_r07(pg_engines) -> No
     assert cutoff_unchanged == cutoff_after
 
     # 3. Timestamp mismatch & expired initiating session rejected by logout-all.
-    tok3, sid3 = _mint(provider, subject=sub, email=em, session_created_at=now + timedelta(seconds=2))
+    post_cutoff_3 = post_cutoff_2 + timedelta(seconds=1)
+    tok3, sid3 = _mint(provider, subject=sub, email=em, session_created_at=post_cutoff_3)
     asyncio.run(register_session_from_access_token(tok3, provider=provider, app_engine=app_engine))
-    tok3_bad_ts, _ = _mint(provider, subject=sub, email=em, session_id=sid3, session_created_at=now + timedelta(seconds=3))
+    tok3_bad_ts, _ = _mint(provider, subject=sub, email=em, session_id=sid3, session_created_at=post_cutoff_3 + timedelta(seconds=1))
     with pytest.raises(SessionConflictError):
         asyncio.run(logout_all_sessions_from_access_token(tok3_bad_ts, provider=provider, app_engine=app_engine))
 
