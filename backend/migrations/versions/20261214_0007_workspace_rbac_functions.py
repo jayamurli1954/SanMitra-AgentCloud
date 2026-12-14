@@ -1035,6 +1035,169 @@ def upgrade() -> None:
         "OWNER TO agentcloud_security_definer"
     )
 
+    # 13c. Function 8: get_workspace_member() (WR-C01: authorized member-by-ID lookup without 100-row cap).
+    op.execute(
+        """
+        CREATE FUNCTION public.get_workspace_member(
+            p_workspace_id uuid,
+            p_member_id uuid
+        )
+        RETURNS TABLE (
+            id uuid,
+            user_id uuid,
+            role text,
+            status text,
+            display_name text,
+            email text,
+            joined_at timestamptz,
+            updated_at timestamptz
+        )
+        LANGUAGE plpgsql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $$
+        DECLARE
+            v_actor_id uuid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+            v_ws_status text;
+            v_actor_user_status text;
+            v_actor_verified boolean;
+            v_actor_role text;
+            v_actor_mem_status text;
+            v_see_email boolean;
+        BEGIN
+            IF v_actor_id IS NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'AUTH_CONTEXT_REQUIRED';
+            END IF;
+            IF p_workspace_id IS NULL OR p_member_id IS NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_INPUT';
+            END IF;
+
+            SELECT w.status INTO v_ws_status FROM public.workspaces AS w WHERE w.id = p_workspace_id;
+            IF NOT FOUND OR v_ws_status <> 'active' THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'WORKSPACE_NOT_FOUND';
+            END IF;
+
+            SELECT u.status, u.email_verified INTO v_actor_user_status, v_actor_verified
+              FROM public.users AS u WHERE u.id = v_actor_id;
+            IF NOT FOUND OR v_actor_user_status <> 'active' OR NOT v_actor_verified THEN
+                RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'ACCOUNT_NOT_ELIGIBLE';
+            END IF;
+
+            SELECT m.role, m.status INTO v_actor_role, v_actor_mem_status
+              FROM public.workspace_memberships AS m
+             WHERE m.workspace_id = p_workspace_id AND m.user_id = v_actor_id;
+            IF NOT FOUND OR v_actor_mem_status <> 'active' THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'WORKSPACE_NOT_FOUND';
+            END IF;
+
+            v_see_email := v_actor_role IN ('owner', 'admin');
+
+            RETURN QUERY
+            SELECT m.id,
+                   m.user_id,
+                   m.role,
+                   m.status,
+                   u.full_name AS display_name,
+                   CASE WHEN v_see_email THEN u.email ELSE NULL END AS email,
+                   m.created_at AS joined_at,
+                   m.updated_at
+              FROM public.workspace_memberships AS m
+              JOIN public.users AS u ON u.id = m.user_id
+             WHERE m.workspace_id = p_workspace_id
+               AND m.id = p_member_id
+               AND (v_see_email OR m.status = 'active');
+        END;
+        $$;
+        """
+    )
+    op.execute(
+        "REVOKE ALL ON FUNCTION public.get_workspace_member(uuid, uuid) "
+        "FROM PUBLIC, agentcloud_auth_sync"
+    )
+    op.execute(
+        "GRANT EXECUTE ON FUNCTION public.get_workspace_member(uuid, uuid) "
+        "TO agentcloud_app"
+    )
+    op.execute(
+        "ALTER FUNCTION public.get_workspace_member(uuid, uuid) "
+        "OWNER TO agentcloud_security_definer"
+    )
+
+    # 13d. Function 9: count_workspace_members() (WR-C02: authoritative total even on empty pages).
+    op.execute(
+        """
+        CREATE FUNCTION public.count_workspace_members(
+            p_workspace_id uuid,
+            p_include_revoked boolean DEFAULT false
+        )
+        RETURNS bigint
+        LANGUAGE plpgsql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $$
+        DECLARE
+            v_actor_id uuid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+            v_ws_status text;
+            v_actor_user_status text;
+            v_actor_verified boolean;
+            v_actor_role text;
+            v_actor_mem_status text;
+            v_total bigint;
+        BEGIN
+            IF v_actor_id IS NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'AUTH_CONTEXT_REQUIRED';
+            END IF;
+            IF p_workspace_id IS NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_WORKSPACE_ID';
+            END IF;
+
+            SELECT w.status INTO v_ws_status FROM public.workspaces AS w WHERE w.id = p_workspace_id;
+            IF NOT FOUND OR v_ws_status <> 'active' THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'WORKSPACE_NOT_FOUND';
+            END IF;
+
+            SELECT u.status, u.email_verified INTO v_actor_user_status, v_actor_verified
+              FROM public.users AS u WHERE u.id = v_actor_id;
+            IF NOT FOUND OR v_actor_user_status <> 'active' OR NOT v_actor_verified THEN
+                RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'ACCOUNT_NOT_ELIGIBLE';
+            END IF;
+
+            SELECT m.role, m.status INTO v_actor_role, v_actor_mem_status
+              FROM public.workspace_memberships AS m
+             WHERE m.workspace_id = p_workspace_id AND m.user_id = v_actor_id;
+            IF NOT FOUND OR v_actor_mem_status <> 'active' THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'WORKSPACE_NOT_FOUND';
+            END IF;
+
+            IF COALESCE(p_include_revoked, false) AND v_actor_role NOT IN ('owner', 'admin') THEN
+                RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'INSUFFICIENT_ROLE';
+            END IF;
+
+            SELECT count(*) INTO v_total
+              FROM public.workspace_memberships AS m
+             WHERE m.workspace_id = p_workspace_id
+               AND (COALESCE(p_include_revoked, false) OR m.status = 'active');
+
+            RETURN v_total;
+        END;
+        $$;
+        """
+    )
+    op.execute(
+        "REVOKE ALL ON FUNCTION public.count_workspace_members(uuid, boolean) "
+        "FROM PUBLIC, agentcloud_auth_sync"
+    )
+    op.execute(
+        "GRANT EXECUTE ON FUNCTION public.count_workspace_members(uuid, boolean) "
+        "TO agentcloud_app"
+    )
+    op.execute(
+        "ALTER FUNCTION public.count_workspace_members(uuid, boolean) "
+        "OWNER TO agentcloud_security_definer"
+    )
+
     # 14. Revoke temporary CREATE privilege on public schema.
     op.execute("REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer")
 
@@ -1053,7 +1216,9 @@ def downgrade() -> None:
         """
     )
 
-    # Drop the 7 workspace functions.
+    # Drop the 9 workspace functions.
+    op.execute("DROP FUNCTION IF EXISTS public.count_workspace_members(uuid, boolean)")
+    op.execute("DROP FUNCTION IF EXISTS public.get_workspace_member(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS public.list_workspace_members(uuid, boolean, integer, integer)")
     op.execute("DROP FUNCTION IF EXISTS public.transfer_workspace_ownership(uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS public.revoke_workspace_member(uuid, uuid)")

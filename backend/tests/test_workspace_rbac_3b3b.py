@@ -625,6 +625,8 @@ def test_wrb04_privileges_and_concurrent_ownership_transfer(pg_env) -> None:
             "public.revoke_workspace_member(uuid,uuid)",
             "public.transfer_workspace_ownership(uuid,uuid)",
             "public.list_workspace_members(uuid,boolean,integer,integer)",
+            "public.get_workspace_member(uuid,uuid)",
+            "public.count_workspace_members(uuid,boolean)",
             "public.is_active_workspace_admin_or_owner(uuid)",
         ):
             pub_exec = s.execute(

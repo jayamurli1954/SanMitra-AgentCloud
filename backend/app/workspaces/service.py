@@ -39,6 +39,8 @@ def verify_workspace_database_compatibility(app_engine: Engine) -> None:
         "public.revoke_workspace_member(uuid,uuid)",
         "public.transfer_workspace_ownership(uuid,uuid)",
         "public.list_workspace_members(uuid,boolean,integer,integer)",
+        "public.get_workspace_member(uuid,uuid)",
+        "public.count_workspace_members(uuid,boolean)",
     )
     with Session(app_engine) as session:
         try:
@@ -374,9 +376,18 @@ def list_members(
             ),
             {"wid": workspace_id, "inc_rev": include_revoked, "lim": limit, "off": offset},
         ).mappings().all()
+        if rows:
+            total = int(rows[0]["total_count"])
+        else:
+            # WR-C02: Fetch authoritative authorized total when offset yields an empty page.
+            total = int(
+                session.execute(
+                    text("SELECT public.count_workspace_members(:wid, :inc_rev)"),
+                    {"wid": workspace_id, "inc_rev": include_revoked},
+                ).scalar_one()
+            )
     except DBAPIError as exc:
         raise _map_workspace_db_error(exc) from exc
-    total = int(rows[0]["total_count"]) if rows else 0
     items = [
         MemberResponse(
             id=r["id"],
@@ -397,25 +408,24 @@ def _fetch_member_response(
     session: Session, *, workspace_id: uuid.UUID, member_id: uuid.UUID, include_email: bool
 ) -> MemberResponse:
     _ = include_email
+    # WR-C01: Direct authorized member-by-ID lookup (no 100-row pagination cap).
     try:
-        rows = session.execute(
+        row = session.execute(
             text(
                 """
                 SELECT id, user_id, role, status, display_name, email, joined_at, updated_at
-                  FROM public.list_workspace_members(:wid, true, 100, 0)
-                 WHERE id = :mid
+                  FROM public.get_workspace_member(:wid, :mid)
                 """
             ),
             {"wid": workspace_id, "mid": member_id},
-        ).mappings().all()
+        ).mappings().one_or_none()
     except DBAPIError as exc:
         raise _map_workspace_db_error(exc) from exc
-    if not rows:
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Workspace member not found.",
         )
-    row = rows[0]
     return MemberResponse(
         id=row["id"],
         user_id=row["user_id"],
