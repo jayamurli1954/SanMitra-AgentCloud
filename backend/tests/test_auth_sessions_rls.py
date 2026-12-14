@@ -679,3 +679,92 @@ def test_revoke_auth_session_single_overload_and_grants_di_r08(pg_engines) -> No
     assert pub_exec is False
     assert sync_exec is False
     assert app_exec is True
+
+
+@_PG_SKIP
+def test_fa_d01_reg_vs_logout_all_resolve_vs_revocation_and_expiry_vs_revocation(pg_engines) -> None:
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    uid, sub, em = _create_user(auth_sync_engine)
+    now = datetime.now(UTC).replace(microsecond=0)
+
+    # 1. Registration vs logout-all (Barrier): after both finish, session MUST NOT resolve active.
+    tok_reg_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
+    barrier = threading.Barrier(2)
+
+    def _reg() -> str:
+        barrier.wait()
+        try:
+            asyncio.run(register_session_from_access_token(tok_reg_la, provider=provider, app_engine=app_engine))
+            return "registered"
+        except SessionRevokedError:
+            return "revoked"
+
+    def _logout_all() -> int:
+        barrier.wait()
+        return asyncio.run(
+            logout_all_sessions_from_access_token(tok_reg_la, provider=provider, app_engine=app_engine)
+        ).revoked_active_count
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_reg = pool.submit(_reg)
+        f_la = pool.submit(_logout_all)
+        f_reg.result()
+        f_la.result()
+
+    with pytest.raises(SessionRevokedError):
+        asyncio.run(resolve_session_from_access_token(tok_reg_la, provider=provider, app_engine=app_engine))
+
+    # 2. Resolution vs committed revocation: new post-cutoff session registered, revoked, then resolved -> fails closed.
+    time.sleep(0.05)
+    after_ts = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=1)
+    # Wait briefly if needed so after_ts is strictly > cutoff without exceeding +30s future skew.
+    tok_res, _ = _mint(provider, subject=sub, email=em, session_created_at=after_ts, issued_at=after_ts)
+    asyncio.run(register_session_from_access_token(tok_res, provider=provider, app_engine=app_engine))
+    assert asyncio.run(resolve_session_from_access_token(tok_res, provider=provider, app_engine=app_engine)).status == "active"
+
+    rev_out = asyncio.run(logout_session_from_access_token(tok_res, provider=provider, app_engine=app_engine))
+    assert rev_out.outcome == "revoked"
+    assert rev_out.local_revoked is True
+    with pytest.raises(SessionRevokedError):
+        asyncio.run(resolve_session_from_access_token(tok_res, provider=provider, app_engine=app_engine))
+
+    # 3. Expiry vs revocation race (concurrent single logout vs logout-all on elapsed active session).
+    old = now - timedelta(days=8)
+    exp_sid = str(uuid.uuid4())
+    tok_exp, _ = _mint(provider, subject=sub, email=em, session_id=exp_sid, session_created_at=old, issued_at=now)
+    with Session(migrator) as s:
+        s.execute(
+            text(
+                "INSERT INTO public.auth_sessions "
+                "(user_id, auth_provider, provider_session_id, status, authenticated_at, expires_at) "
+                "VALUES (:uid, 'local_test', :sid, 'active', :a, :e)"
+            ).bindparams(uid=uid, sid=exp_sid, a=old, e=old + timedelta(days=7))
+        )
+        s.commit()
+
+    barrier_exp = threading.Barrier(2)
+
+    def _single_logout() -> str:
+        barrier_exp.wait()
+        return asyncio.run(logout_session_from_access_token(tok_exp, provider=provider, app_engine=app_engine)).outcome
+
+    def _all_logout() -> int:
+        barrier_exp.wait()
+        return asyncio.run(logout_all_sessions_from_access_token(tok_exp, provider=provider, app_engine=app_engine)).revoked_active_count
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_single_logout)
+        f2 = pool.submit(_all_logout)
+        assert f1.result() == "already_expired"
+        assert f2.result() == 0
+
+    with Session(migrator) as s:
+        st, rev_at = s.execute(
+            text(
+                "SELECT status, revoked_at FROM public.auth_sessions "
+                "WHERE auth_provider='local_test' AND provider_session_id=:sid"
+            ).bindparams(sid=exp_sid)
+        ).one()
+        assert st == "expired"
+        assert rev_at is None

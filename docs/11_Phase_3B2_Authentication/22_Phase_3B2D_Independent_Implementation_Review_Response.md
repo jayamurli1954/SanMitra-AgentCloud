@@ -55,11 +55,16 @@ All tests in `backend/tests/test_auth_sessions_rls.py` (unless otherwise noted) 
 
 ---
 
-## 3. Verification Summary
+## 3. Verification Summary & Final Acceptance (`FA-D01`–`FA-D03`)
 
-- **Local backend pytest (`backend/.venv` + PG16 `agentcloud_test`):** **`87 passed, 0 failed, 0 skipped, 0 warnings`** (`12.04s`)
-- **Phase 2 regression:** **`21 passed, 0 failed`** (`2.20s`)
-- **Total local:** **`108 passed, 0 failed, 0 skipped`**
-- **`pip check`:** `No broken requirements found.`
+- **FA-D01 (Concurrency):** Added `test_fa_d01_reg_vs_logout_all_resolve_vs_revocation_and_expiry_vs_revocation` covering barrier-synchronized registration vs `logout-all`, resolution vs committed revocation, and concurrent single-logout vs `logout-all` on elapsed active sessions (terminal `'expired'`, `revoked_at IS NULL`, `revoked_active_count == 0`).
+- **FA-D02 (Security & Environment Evidence):**
+  - Local backend pytest (`backend/.venv` + PG16 `agentcloud_test`): **`88 passed, 0 failed, 0 skipped, 0 warnings`** (`17.58s`)
+  - Phase 2 regression: **`21 passed, 0 failed`** (`3.11s`)
+  - Total local: **`109 passed, 0 failed, 0 skipped`**
+  - Standalone PG16 preflight: **`PREFLIGHT_OK`** (`agentcloud_dev` & `agentcloud_test` at `20261214_0003`, `6` `FORCE RLS` tables, all roles `super=False, bypassrls=False`, both role verifiers passed).
+  - `pip check`: clean; `pip-audit` (runtime, dev, installed `.venv`): **0 vulnerabilities (3/3)**.
+  - `backend/.env`: ignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`SYSTEM`/`Administrators`/`Muralidhar` Full Control only).
+- **FA-D03 (Logout-All Authorization Boundary):** `logout_all_sessions_from_access_token()` verifies the provider JWT without requiring an active local session, permitting repeated `logout-all` calls using a locally revoked but still-unexpired provider token. Recorded as a mandatory **Phase 3B.2E** endpoint authorization & replay-review gate before route mounting.
 - **Migration revision:** `20261214_0003` untouched on both `agentcloud_test` and `agentcloud_dev`.
-- **Restrictions honored:** Draft PR #17 unmerged; Phase 3B.2E not started; zero new dependencies; zero auth routes mounted; `D:\sanmitra_unified-Next` untouched; **₹0 / $0** expenditure.
+- **Additional expenditure:** **₹0 / $0**.

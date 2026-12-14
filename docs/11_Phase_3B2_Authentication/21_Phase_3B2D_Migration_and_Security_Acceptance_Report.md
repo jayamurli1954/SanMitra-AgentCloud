@@ -50,8 +50,8 @@ PREFLIGHT_OK
 ## 4. Environment, Dependency & Hygiene Checks
 
 - **`pip check`:** `No broken requirements found.`
-- **`pip-audit` (runtime lock, dev lock, installed `.venv`):** **0 vulnerabilities** across all 3.
+- **`pip-audit` (runtime lock, dev lock, installed `.venv`):** **0 vulnerabilities (3/3)**.
 - **`backend/.env`:** Gitignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`AreAccessRulesProtected: True`; `SYSTEM`, `Administrators`, `Muralidhar` Full Control only).
 - **Routes mounted:** Verified zero `/api/v1/auth/*` routes mounted via `app.openapi()["paths"]`.
-- **Preserved deferred gates:** Persistent `audit_events` & mounted `/api/v1/auth/*` routes (**Phase 3B.2E**), live Supabase Custom Access Token Hook (`auth.sessions.created_at`), email-verification freshness, physical user deletion/anonymisation policy, `IS-05`, and `C-01`–`C-06`.
-- **Linux CI:** Recorded on draft PR upon push.
+- **Migration `20261214_0003`:** Unchanged across both `agentcloud_test` and `agentcloud_dev` (`6` `FORCE RLS` tables).
+- **Preserved deferred gates:** Persistent `audit_events`, request-scoped DB identity integration, **logout-all endpoint authorization & replay review (`FA-D03`)**, and mounted `/api/v1/auth/*` routes (**Phase 3B.2E**), live Supabase Custom Access Token Hook (`auth.sessions.created_at`), email-verification freshness, physical user deletion/anonymisation policy, `IS-05`, and `C-01`–`C-06`.
