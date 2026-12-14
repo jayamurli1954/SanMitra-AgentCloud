@@ -72,8 +72,16 @@ def test_no_auth_routes_mounted_and_no_secret_logs(caplog) -> None:
     app = create_app()
     app_client = TestClient(app)
     assert app_client.get("/api/health").status_code == 200
-    assert app_client.get("/api/v1/auth/me").status_code == 404
-    assert app_client.post("/api/v1/auth/session").status_code == 404
+    # Phase 3B.2E mounts strictly the 4 approved /api/v1/auth/* endpoints, all fail-closed without credentials.
+    auth_paths = {p for p in app.openapi()["paths"] if p.startswith("/api/v1/auth")}
+    assert auth_paths == {
+        "/api/v1/auth/session",
+        "/api/v1/auth/me",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }
+    assert app_client.get("/api/v1/auth/me").status_code in (401, 500, 503)
+    assert app_client.post("/api/v1/auth/session").status_code in (401, 500, 503)
 
     # Verify dependency behavior and zero token leakage in logs using an isolated test app.
     local_provider = LocalTestAuthProvider(environment="test")

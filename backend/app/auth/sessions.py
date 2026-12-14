@@ -26,7 +26,7 @@ MAX_SESSION_LIFETIME_SECONDS = 604_800
 _REGISTER_SIG = "public.register_auth_session(text,text,text,timestamptz,integer)"
 _RESOLVE_SIG = "public.resolve_active_session(text,text,text)"
 _REVOKE_SIG = "public.revoke_auth_session(text,text,text,text,timestamptz)"
-_REVOKE_ALL_SIG = "public.revoke_all_user_sessions(text,text,text)"
+_REVOKE_ALL_SIG = "public.revoke_all_user_sessions(text,text,text,timestamptz,text)"
 _DISABLED_STATUSES = frozenset({"suspended", "deleted"})
 
 
@@ -213,9 +213,16 @@ def _translate_db_error(exc: DBAPIError) -> AuthError:
     if sqlstate == "42501":
         if "USER_NOT_ACTIVE" in msg:
             return AccountDisabledError("Account is not active.")
+        if "SESSION_EXPIRED" in msg:
+            return SessionExpiredError("Session has expired.")
+        if "SESSION_NOT_ACTIVE" in msg or "SESSION_REVOKED_BY_CUTOFF" in msg:
+            return SessionRevokedError("Session has been revoked.")
         return AuthConfigurationError("Insufficient session database privileges.")
-    if sqlstate == "P0002" and "USER_NOT_FOUND" in msg:
-        return InvalidTokenError("Authenticated account was not found.")
+    if sqlstate == "P0002":
+        if "SESSION_NOT_FOUND" in msg:
+            return SessionRevokedError("Session is not registered or active.")
+        if "USER_NOT_FOUND" in msg:
+            return InvalidTokenError("Authenticated account was not found.")
     if sqlstate == "23505" and "SESSION_OWNERSHIP_CONFLICT" in msg:
         return SessionConflictError("Session ownership conflict.")
     if sqlstate == "22023":
@@ -410,6 +417,7 @@ def _revoke_all_sessions_sync(
     app_engine: Engine,
     *,
     claims: VerifiedClaims,
+    authenticated_at: datetime,
     reason: str,
 ) -> int:
     with Session(app_engine) as session:
@@ -421,12 +429,16 @@ def _revoke_all_sessions_sync(
                     SELECT public.revoke_all_user_sessions(
                         :p_auth_provider,
                         :p_provider_subject,
+                        :p_provider_session_id,
+                        :p_authenticated_at,
                         :p_reason
                     )
                     """
                 ).bindparams(
                     p_auth_provider=claims.provider.strip(),
                     p_provider_subject=claims.subject.strip(),
+                    p_provider_session_id=claims.session_id.strip(),
+                    p_authenticated_at=authenticated_at,
                     p_reason=reason,
                 )
             ).scalar_one()
@@ -539,15 +551,23 @@ async def logout_all_sessions_from_access_token(
     provider: AuthProvider,
     app_engine: Engine,
     reason: str = "user_logout_all",
+    clock_skew_seconds: int = 30,
 ) -> LogoutAllResult:
     """
-    Atomically advance users.session_revoked_after via post-lock clock_timestamp(),
-    revoke all unexpired active sessions, commit locally, then best-effort global provider logout.
+    Validate authoritative `session_created_at`, atomically verify active initiating session
+    and advance users.session_revoked_after inside a single serialized DB transaction (E-02),
+    then perform bounded best-effort global provider logout.
     """
     claims = await provider.verify_access_token(access_token)
+    auth_at = _require_canonical_session_created_at(claims, clock_skew_seconds=clock_skew_seconds)
 
     revoked_count = await anyio.to_thread.run_sync(
-        lambda: _revoke_all_sessions_sync(app_engine, claims=claims, reason=reason)
+        lambda: _revoke_all_sessions_sync(
+            app_engine,
+            claims=claims,
+            authenticated_at=auth_at,
+            reason=reason,
+        )
     )
 
     try:
