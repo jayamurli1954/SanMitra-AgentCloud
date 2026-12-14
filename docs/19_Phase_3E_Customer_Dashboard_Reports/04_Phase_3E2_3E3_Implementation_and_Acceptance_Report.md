@@ -68,11 +68,21 @@
 
 ---
 
-## 5. Preserved Open Gates (Carried Forward to Phase 3F)
+## 5. Phase 3E Residual Acceptance Gates (`FE-P01`–`FE-P03`) & Preserved Open Gates (Carried Forward to Phase 3F)
+
+### Phase 3E Conditional Merge Residual Gates (Mandatory before Real Customers)
+
+| Gate | Requirement | Status |
+|---|---|---|
+| **FE-P01 — Authorization lifecycle hardening** | Bounded periodic access revalidation while sensitive financial reports remain visible (current `15s` cooldown limits focus/nav checks only); immediate cleanup on revocation; session expiry & network interruption safety; stale callback protection; export authorization/context revalidation; documented max remote-revocation detection interval. Never claim instantaneous remote revocation detection. | **Open — Phase 3F mandatory** |
+| **FE-P02 — Complete financial contract validation** | Expand `frontend/src/lib/validators.ts` to cover every nested structure consumed by the frontend: monetary precision, required vs optional fields, enums, missing vs zero, aging buckets, concentration, risks, management actions, liquidity horizons, workspace/snapshot identity, Business Brief outer vs nested lineage equality, requested vs returned `upload_id`, and post-revalidation export context consistency. Fail closed on mismatch. | **Open — Phase 3F mandatory** |
+| **FE-P03 — Complete browser & visual acceptance** | Complete remaining browser matrix: rejected/duplicate/oversized workbook uploads, workspace switch during pending upload, logout during pending requests, delayed callbacks, membership/entitlement revocation, viewer restrictions, Copy/Markdown/Print verification, responsive layouts (`360px`/`768px`/`1024px`/`1440px`), keyboard/a11y, and explicit verification that dev token login cannot be enabled in customer production builds. Preserves `DI-P03` until complete. | **Open — Phase 3F mandatory** |
+
+### Prior Open Gates Preserved for Phase 3F
 
 - `DI-P01`–`DI-P03`: Unified final authz snapshot, mandatory `session_ref`, extreme-value traceability, full automated browser E2E security suite.
 - `FI-P01`–`FI-P03`: Hard process timeout for workbook parsing, full `0008↔0009` security catalogue equality, production financial validation.
-- `PI-R01`–`PI-R02`, `WD-07`, `WD-08`, `WR-B03`, `WR-D01`, `WR-D02`, `ED-F01`, `IS-03`–`IS-05`, `SR-07`, `C-06`.
+- `PI-R01`–`PI-R02`, `WD-07`, `WD-08`, `WR-B03`, `WR-D01`, `WR-D02`, `ED-F01`, `IS-03`–`IS-05`, `SR-07`, `C-06`, `FE-R07`, `FE-R08`.
 - Live Supabase Auth, SMTP, production deployment, retention/deletion policy, and commercial readiness acceptance.
 
-**Stop Gate:** PR #30 remains **open as draft and unmerged**. **Phase 3F has not commenced.**
+**Phase 3E Disposition:** Conditionally accepted for merge under Founder Authorization (14 December 2026) with `FE-P01`–`FE-P03` carried forward as mandatory Phase 3F gates.
