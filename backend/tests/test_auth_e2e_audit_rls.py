@@ -568,3 +568,79 @@ def test_concurrent_logout_all_and_lock_wait_revocation_ei_r07(pg_engines) -> No
     tok_exp, _ = _mint(provider, subject=sub, email=em, session_id=exp_sid, session_created_at=old)
     with pytest.raises(SessionExpiredError):
         asyncio.run(logout_all_sessions_from_access_token(tok_exp, provider=provider, app_engine=app_engine))
+
+
+@_PG_SKIP
+def test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override(pg_engines, monkeypatch) -> None:
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    uid_a, sub_a, em_a = _create_user(auth_sync_engine)
+    uid_b, sub_b, em_b = _create_user(auth_sync_engine)
+
+    # 1. FC-E01: register_session_from_access_token has no emit_audit bypass parameter
+    #    and unconditionally persists auth.session.created then auth.session.reused.
+    import inspect
+    assert "emit_audit" not in inspect.signature(register_session_from_access_token).parameters
+    tok_a, _ = _mint(provider, subject=sub_a, email=em_a)
+    rec1 = asyncio.run(register_session_from_access_token(tok_a, provider=provider, app_engine=app_engine))
+    rec2 = asyncio.run(register_session_from_access_token(tok_a, provider=provider, app_engine=app_engine))
+    assert rec1.session_id == rec2.session_id
+    with Session(migrator) as s:
+        evts = s.execute(
+            text(
+                "SELECT event_type FROM public.audit_events "
+                "WHERE actor_user_id = :uid AND target_id = :sid ORDER BY created_at ASC"
+            ).bindparams(uid=uid_a, sid=rec1.session_id)
+        ).scalars().all()
+        assert "auth.session.created" in evts and "auth.session.reused" in evts
+
+    # 2. FC-E04: Failed audit during existing-session reuse raises AuthAuditPersistenceError
+    #    and does NOT commit another auth.session.reused row.
+    orig_insert = __import__("app.auth.audit", fromlist=["_insert_auth_audit_event_on_session"])._insert_auth_audit_event_on_session
+    def _fail_reuse(*args, **kwargs):
+        if kwargs.get("event_type") == "auth.session.reused":
+            raise __import__("sqlalchemy.exc", fromlist=["OperationalError"]).OperationalError(
+                "stmt", {}, Exception("simulated reuse audit outage")
+            )
+        return orig_insert(*args, **kwargs)
+    monkeypatch.setattr("app.auth.sessions._insert_auth_audit_event_on_session", _fail_reuse)
+    with pytest.raises(AuthAuditPersistenceError):
+        asyncio.run(register_session_from_access_token(tok_a, provider=provider, app_engine=app_engine))
+    monkeypatch.setattr("app.auth.sessions._insert_auth_audit_event_on_session", orig_insert)
+    with Session(migrator) as s:
+        reuse_cnt = s.execute(
+            text(
+                "SELECT count(*) FROM public.audit_events "
+                "WHERE event_type = 'auth.session.reused' AND target_id = :sid"
+            ).bindparams(sid=rec1.session_id)
+        ).scalar_one()
+        assert reuse_cnt == 1
+
+    # 3. FC-E04: Client identity override headers/body cannot impersonate User B.
+    application = create_app()
+    application.dependency_overrides[get_auth_provider] = lambda: provider
+    application.dependency_overrides[get_app_engine] = lambda: app_engine
+    application.dependency_overrides[get_auth_sync_engine] = lambda: auth_sync_engine
+    client = TestClient(application)
+    r_me = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {tok_a}", "X-User-Id": str(uid_b)},
+    )
+    assert r_me.status_code == 200
+    assert r_me.json()["id"] == str(uid_a)
+
+    # 4. FC-E04: Logout audit storage failure preserves committed local revocation.
+    tok_b, _ = _mint(provider, subject=sub_b, email=em_b)
+    r_sb = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok_b}"})
+    assert r_sb.status_code == 200
+    async def _fail_standalone_audit(*args, **kwargs):
+        return None
+    monkeypatch.setattr("app.api.v1.auth.emit_auth_audit_event", _fail_standalone_audit)
+    r_lo = client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {tok_b}", "X-User-Id": str(uid_a)},
+        json={"user_id": str(uid_a)},
+    )
+    assert r_lo.status_code == 200
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 401
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200

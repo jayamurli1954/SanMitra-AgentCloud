@@ -448,14 +448,17 @@ def test_logout_all_cutoff_same_second_and_count_sd_03_sd_04(pg_engines) -> None
         asyncio.run(logout_all_sessions_from_access_token(tok2, provider=provider, app_engine=app_engine))
 
     # A brand-new post-cutoff session can perform logout-all (monotonic cutoff, 0 others active).
+    # FC-E03: Derive post_cutoff deterministically from the persisted DB cutoff c1 rather than
+    # `now + 1s`, eliminating wall-clock second-rollover flakiness against clock_timestamp().
     with Session(migrator) as s:
         c1 = s.execute(text("SELECT session_revoked_after FROM public.users WHERE id=:uid").bindparams(uid=uid)).scalar_one()
+    post_cutoff = c1.replace(microsecond=0) + timedelta(seconds=1)
     tok_new, _ = _mint(
         provider,
         subject=sub,
         email=em,
-        session_created_at=now + timedelta(seconds=1),
-        issued_at=now + timedelta(seconds=1),
+        session_created_at=post_cutoff,
+        issued_at=post_cutoff,
     )
     asyncio.run(register_session_from_access_token(tok_new, provider=provider, app_engine=app_engine))
     out2 = asyncio.run(logout_all_sessions_from_access_token(tok_new, provider=provider, app_engine=app_engine))

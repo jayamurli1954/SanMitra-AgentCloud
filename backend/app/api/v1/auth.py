@@ -159,7 +159,6 @@ async def create_or_refresh_session(
             app_engine=app_engine,
             max_lifetime_seconds=settings.auth_session_max_lifetime_seconds,
             clock_skew_seconds=settings.auth_clock_skew_seconds,
-            emit_audit=True,
         )
     except AuthError as exc:
         http_exc = _map_auth_http_error(exc)

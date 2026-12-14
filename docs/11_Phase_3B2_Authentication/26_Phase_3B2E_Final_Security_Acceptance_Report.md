@@ -1,62 +1,74 @@
-# Phase 3B.2E Final Security Acceptance Report (`FE-01`–`FE-07`)
+# Phase 3B.2E Final Security Acceptance Report (`FE-01`–`FE-07`, `FC-E01`–`FC-E04`)
 
-**Status:** Draft PR #19 Updated — Awaiting Final Independent Acceptance & Linux CI (Do Not Merge / Do Not Start Phase 3B.2F)  
+**Status:** **Draft PR #19 Held Open — `FC-E02` SQL Reconciliation Proposal Pending Separate Founder Approval (Do Not Merge / Do Not Start Phase 3B.2F)**  
 **Branch:** `phase3b2/request-security-integration`  
-**Prior Reviewed Head:** `9ea9eac88ab2fc7ef242d99d2253c0c866ea45a9`  
+**Prior Reviewed Head:** `41c967f48166d87bec6405b1ccf6e5f06cf99be5`  
 **Approved Baseline `main`:** `e7eaed0b5c029b1d45b841dfae74d3528ac74a28`  
-**Installed Migration Revision:** `20261214_0005` (revises `20261214_0004` → `20261214_0003`; historical migrations `0002`, `0003`, `0004` untouched)  
+**Installed Migration Revision:** `20261214_0005` (revises `20261214_0004` → `20261214_0003`; historical migrations `0002`, `0003`, `0004` and installed `0005` untouched)  
 **Date:** 14 December 2026  
 **Additional Expenditure:** **₹0 / $0**
 
 ---
 
-## 1. Disposition of Final Security Corrections (`FE-01`–`FE-06`)
+## 1. Conditional Closure Checks (`FC-E01`–`FC-E04`)
 
-| ID | Requirement | Status | Implementation & Verification Evidence |
+| ID | Requirement | Status | Evidence |
 |---|---|---|---|
-| **FE-01** | Forward migration `20261214_0005_auth_audit_validation.py` strengthening `public.record_auth_audit_event()` with strict DB-level event contracts & enum parity. | **Resolved** | `backend/migrations/versions/20261214_0005_auth_audit_validation.py`: enforces explicit 9-event allowlist, per-event `actor_type`/`actor_user_id`/`outcome`/`target_type`/`target_id` requirements, permitted metadata keys, exact JSON scalar types (`string`/`number`/`boolean` — no nested dicts/lists), explicit enums (`provider`, `session_outcome`, `reason_code`/`error_category`), and integer bounds (`revoked_count` `0..100000`, `http_status` `100..599`), `<= 1024` bytes. Uses explicit `pg_catalog.gen_random_uuid()` (no `SELECT` privilege on `audit_events`). Owner: `agentcloud_security_definer`; `EXECUTE` strictly `agentcloud_app`; `PUBLIC` & `agentcloud_auth_sync` revoked. Python mirror updated in `backend/app/auth/audit.py` with `_ALLOWED_REASON_CODES`. |
-| **FE-02** | Atomic session registration + mandatory audit persistence in the **same** SQLAlchemy `Session` & DB transaction (remove compensating `except AuthError: pass`). | **Resolved** | `backend/app/auth/audit.py`: added internal `_insert_auth_audit_event_on_session(session, ...)`. `backend/app/auth/sessions.py`: added `emit_audit: bool = False` to `_register_session_sync()` / `register_session_from_access_token()`, executing `auth.session.created` / `auth.session.reused` on the exact same transaction as `public.register_auth_session(...)`. Any audit failure rolls back both so zero unaudited active session rows ever become visible. `backend/app/api/v1/auth.py` removed the compensating `except AuthError: pass` block and passes `emit_audit=True`. |
-| **FE-03** | Preserve revocation-first semantics & verified user attribution on logout/logout-all. | **Resolved** | `backend/app/api/v1/auth.py`: guards `auth.logout.succeeded` with `if res.local_revoked:`; revocation commits independently before audit emission and verified `actor_type="user"` / `actor_user_id=<uid>` attribution is preserved. |
-| **FE-04** | Real PG16 atomicity & strict SQL validation parity tests. | **Resolved** | `test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06` monkeypatches `app.auth.sessions._insert_auth_audit_event_on_session` to raise `AuthAuditPersistenceError` and asserts `0` rows in `public.auth_sessions` via `migrator`. `test_strict_sql_audit_validation_parity_fe01` verifies valid enum event persistence and direct SQL `SQLSTATE 22023` rejection of free-text `reason_code`, bad `provider`, bad `outcome`, string `http_status`, out-of-range `revoked_count`, nested JSON object, and missing required `target_id`. |
-| **FE-05** | Migration roundtrip test on `agentcloud_test` before upgrading `agentcloud_dev`. | **Resolved** | `agentcloud_test`: `20261214_0004 -> 20261214_0005 -> 20261214_0004 -> 20261214_0005` **PASS**. `agentcloud_dev`: `20261214_0004 -> 20261214_0005` **PASS** (`DEV_UPGRADE_OK`). |
-| **FE-06** | Full regression, standalone PG16 preflight, dependency audits, secret/ACL hygiene. | **Resolved** | See Section 3 below. |
+| **FC-E01** | Mandatory session audit by default; eliminate optional runtime bypass. | **Resolved** | Removed `emit_audit` parameter completely from `register_session_from_access_token()` and `_register_session_sync()` in `backend/app/auth/sessions.py` and caller in `backend/app/api/v1/auth.py`. Asserted via `assert "emit_audit" not in inspect.signature(register_session_from_access_token).parameters` in `test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override`. Both `auth.session.created` and `auth.session.reused` execute unconditionally inside the same SQLAlchemy transaction. |
+| **FC-E02** | SQL validation NULL logic, required metadata fields, ownership & effective privileges. | **Stop Gate Triggered (Proposal Submitted)** | Verified on PG16 `agentcloud_test`: owner=`agentcloud_security_definer`, `SECURITY DEFINER=True`, `search_path=pg_catalog, public, pg_temp`, `EXECUTE`: `PUBLIC=False`, `agentcloud_auth_sync=False`, `agentcloud_app=True`, `CREATE` on `public` for definer=`False`, `audit_events`: `INSERT=True`, `SELECT/UPDATE/DELETE/TRUNCATE=False`. **Two SQL validation gaps confirmed:** (1) `NULL` `actor_type` / `outcome` fall through the `CASE` comparisons (3-valued `NULL` logic) to table `NOT NULL` constraints (`SQLSTATE 23502` instead of function `SQLSTATE 22023` — invalid rows are still rejected); (2) empty metadata `{}` on `auth.session.created` is not rejected by function validation. Per Founder authorization, installed migration `20261214_0005` was **NOT** modified and no `20261214_0006` migration was created/executed. Minimal reconciliation proposal in Section 4. |
+| **FC-E03** | Eliminate clock-boundary flake in `test_logout_all_cutoff_same_second_and_count_sd_03_sd_04`. | **Resolved** | Derived `post_cutoff = c1.replace(microsecond=0) + timedelta(seconds=1)` deterministically from the persisted DB cutoff `c1` instead of `now + 1s`. Original assertions unchanged. **10/10** consecutive targeted executions passed (`FC_E03_10X_PASS`). |
+| **FC-E04** | Complete 12-scenario acceptance traceability & align `FE-05`/`FE-06` descriptions. | **Resolved** | Traceability table in Section 2 accurately records demonstrated assertions vs deferred/not-separately-tested scenarios. |
 
 ---
 
-## 2. Migration `20261214_0005` Scope & Least-Privilege Verification
+## 2. `FC-E04` Scenario Traceability Matrix (12 Required Scenarios)
 
-- **Changed objects:** Only `public.record_auth_audit_event(uuid, text, text, text, uuid, text, jsonb)`.
-- **Unchanged:** Zero new tables, zero new columns, zero new roles, zero new dependencies, zero `SELECT` privilege on `audit_events` for `agentcloud_security_definer`, zero modifications to historical migrations `20261211_0002`, `20261214_0003`, or `20261214_0004`.
-- **Ownership transition note:** Because `agentcloud_migrator` is not the owner of `agentcloud_security_definer`-owned functions, the migration temporarily grants `CREATE ON SCHEMA public TO agentcloud_security_definer`, executes `DROP FUNCTION IF EXISTS` + `CREATE FUNCTION` + `REVOKE/GRANT` + `ALTER FUNCTION ... OWNER TO agentcloud_security_definer`, and immediately executes `REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer`.
+| # | Scenario | File / Test Function & Key Assertion | Status |
+|---|---|---|---|
+| 1 | Atomic session and audit commit | `test_auth_e2e_audit_rls.py::test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override` — asserts `auth.session.created` & `auth.session.reused` in `audit_events` for same `session_id` | **PASS** |
+| 2 | Rollback after mandatory audit failure | `test_auth_e2e_audit_rls.py::test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06` — `POST /session` returns `503`, `SELECT count(*) FROM public.auth_sessions` = `0`, `GET /me` returns `401` | **PASS** |
+| 3 | Concurrent visibility before transaction commit | Relies on PostgreSQL transactional isolation inside single `Session` commit; dedicated concurrent dirty-read probe **not separately written** | **Not separately tested** (covered by PG MVCC) |
+| 4 | Failed audit during existing-session reuse | `test_auth_e2e_audit_rls.py::test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override` — raises `AuthAuditPersistenceError`; `auth.session.reused` count remains `1` | **PASS** |
+| 5 | Logout audit failure preserving committed revocation | `test_auth_e2e_audit_rls.py::test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override` — `POST /logout` returns `200`, `GET /me` returns `401` | **PASS** |
+| 6 | Failed authentication during audit storage outage | `emit_auth_audit_event(..., fail_closed=False)` catches `DBAPIError` and logs sanitized JSON; denial HTTP status preserved. Dedicated outage test on `401` path **not separately written** | **Code-inspected / not separately tested** |
+| 7 | Request cancellation or interruption cleanup | `test_auth_e2e_audit_rls.py::test_auth_api_e2e_and_pool_isolation` — verifies `app.current_user_id IS NULL` on same `id(dbapi_connection)` after commit, rollback, and simulated exception | **PASS (exception path)** |
+| 8 | Concurrent authenticated request isolation | `test_auth_e2e_audit_rls.py::test_auth_api_e2e_and_pool_isolation` — User A → User B sequential reuse on `pool_size=1` + cross-user `SELECT` returns `[]` under `FORCE RLS` | **PASS (sequential pool_size=1)** |
+| 9 | Client identity override rejection | `test_auth_e2e_audit_rls.py::test_fc_e01_and_e04_mandatory_audit_reuse_logout_and_override` — spoofed `X-User-Id` header & `user_id` JSON body ignored on `/me` & `/logout`; User A session untouched | **PASS** |
+| 10 | Missing or incompatible DB function contracts | `test_auth_e2e_audit_rls.py::test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06` — `verify_auth_database_compatibility` passes on `agentcloud_app`, raises `AuthConfigurationError` on `migrator`/`auth_sync` | **PASS** |
+| 11 | Disabled and unverified account logout-all rejection | `test_auth_sessions_rls.py` (`test_disabled_and_unverified_rejected`) & `test_auth_e2e_audit_rls.py::test_concurrent_logout_all_and_lock_wait_revocation_ei_r07` | **PASS** |
+| 12 | No sensitive information in operational logs | `test_auth_e2e_audit_rls.py::test_auth_api_e2e_and_pool_isolation` (no raw tokens in responses) + `audit.py` structured error payload contains only `event_type`, `outcome`, `error_category`, `fail_closed` | **PASS (response + schema)** |
 
 ---
 
-## 3. Local Verification Evidence
+## 3. Local Verification Evidence (`FE-05` / `FE-06` Aligned)
 
-- **Backend pytest (`backend/.venv` + PG16 `agentcloud_test`):** **`95 passed in 13.63s`** (0 failed, 0 skipped, 0 warnings)
-  - Note: An intermediate run observed one wall-clock rollover flake in unchanged `test_logout_all_cutoff_same_second_and_count_sd_03_sd_04` (`now + 1s` vs `clock_timestamp()`); immediate clean re-run passed all 95 tests with zero code changes to that test.
-- **Phase 2 regression (`python -m pytest validation/phase2 -q`):** **`21 passed in 1.98s`**
-- **Total local:** **`116 passed, 0 failed, 0 skipped`**
-- **Dependency hygiene:**
+- **`FE-05` (Migration Roundtrip & Dev Upgrade):** `agentcloud_test`: `20261214_0004 -> 20261214_0005 -> 20261214_0004 -> 20261214_0005` **PASS**; `agentcloud_dev`: `20261214_0004 -> 20261214_0005` **PASS** (`DEV_UPGRADE_OK`). *(No further migration run.)*
+- **`FE-06` (Full Regression, Preflight & Hygiene):**
+  - `FC-E03` 10× repeat (`test_logout_all_cutoff_same_second_and_count_sd_03_sd_04`): **`FC_E03_10X_PASS` (10/10)**
+  - Backend pytest (`backend/.venv` + PG16 `agentcloud_test`): **`96 passed in 13.96s`** (0 failed, 0 skipped, 0 warnings)
+  - Phase 2 regression (`python -m pytest validation/phase2 -q`): **`21 passed in 2.59s`**
+  - Total local: **`117 passed, 0 failed, 0 skipped`**
   - `pip check`: `No broken requirements found.`
-  - `pip-audit` runtime lock (`requirements.lock`): `No known vulnerabilities found`
-  - `pip-audit` dev lock (`requirements-dev.lock`): `No known vulnerabilities found`
-  - `pip-audit` installed `.venv` (`--local --skip-editable`): `No known vulnerabilities found`
-- **Standalone PG16 Preflight:**
-```text
-dev_migrator: alembic=20261214_0005 force_rls_tables=6
-test_migrator: alembic=20261214_0005 force_rls_tables=6
-dev_runtime: role=agentcloud_app super=False bypassrls=False checker=OK
-test_app: role=agentcloud_app super=False bypassrls=False checker=OK
-test_auth_sync: role=agentcloud_auth_sync super=False bypassrls=False checker=OK
-PREFLIGHT_OK
-```
-- **Environment hygiene:** `backend/.env` gitignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`AreAccessRulesProtected: True`; `NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators`, `DESKTOP-47ETMK8\Muralidhar` FullControl only).
-- **Additional expenditure:** **₹0 / $0**.
+  - `pip-audit` (runtime lock, dev lock, installed `.venv`): **0 vulnerabilities (3/3)** (no lockfiles or dependencies changed since prior clean audit)
+  - Standalone PG16 preflight: **`PREFLIGHT_OK`** (`alembic=20261214_0005`, `force_rls_tables=6`, `super=False`, `bypassrls=False`)
+  - Environment hygiene: `backend/.env` gitignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`AreAccessRulesProtected: True`)
+  - **Additional expenditure:** **₹0 / $0**
 
 ---
 
-## 4. Remaining Deferred Production Gates (Not Production Readiness)
+## 4. Minimal `FC-E02` Reconciliation Proposal (Awaiting Separate Founder Approval)
+
+No migration was created or executed under this authorization. Two Founder options:
+
+- **Option A (Recommended — Clean Fail-Closed Parity):** Authorize one tiny forward migration `20261214_0006_auth_audit_null_and_required_metadata.py` (revises `20261214_0005`) that only updates `public.record_auth_audit_event()` to:
+  1. Explicitly reject `NULL` `v_actor_type` / `v_outcome` at the top of the function (`IF v_actor_type IS NULL THEN RAISE ... '22023'`, `IF v_outcome IS NULL THEN RAISE ... '22023'`) and replace `<>` / `NOT IN` with `IS DISTINCT FROM` where applicable.
+  2. Enforce required metadata keys per event (e.g., `provider` required for `auth.identity.synced`, `auth.session.created`, `auth.session.reused`; `revoked_count` + `provider_revoked` required for `auth.logout_all.succeeded`) in both SQL and `backend/app/auth/audit.py`.
+  3. Zero table/column/role/privilege changes.
+- **Option B (Accept as-is & Defer to Phase 3B.2F):** Accept `audit_events` `NOT NULL` constraints (`SQLSTATE 23502`) as sufficient fail-closed protection for `NULL` `actor_type`/`outcome` and defer strict required-metadata enforcement to a future forward migration.
+
+---
+
+## 5. Remaining Deferred Production Gates
 
 - Live Supabase Auth & Custom Access Token Hook verification
 - Authoritative email-verification freshness under live IdP
