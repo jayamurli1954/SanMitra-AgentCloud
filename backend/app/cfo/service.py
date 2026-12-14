@@ -148,28 +148,58 @@ def _load_consistent_snapshot(
     return upload_in, items_in
 
 
+def _require_valid_session_ref(session_ref: tuple[str, str, str]) -> tuple[str, str, str]:
+    if (
+        not isinstance(session_ref, tuple)
+        or len(session_ref) != 3
+        or not all(isinstance(part, str) and bool(part.strip()) for part in session_ref)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verified server-derived session reference is required.",
+        )
+    return session_ref
+
+
 def _revalidate_delivery_authz(
     session: Session,
     *,
     user_id: UUID,
-    session_ref: tuple[str, str, str] | None,
+    session_ref: tuple[str, str, str],
     workspace_id: UUID,
 ) -> None:
-    """DI-F02: Fresh post-calculation authorization check before returning sensitive financial payloads."""
+    """DI-P01: Unified single-statement post-calculation session + entitlement authorization snapshot."""
+    prov, subj, psid = _require_valid_session_ref(session_ref)
     set_transaction_tenant_context(session, user_id=user_id, workspace_id=workspace_id)
-    if session_ref is not None:
-        prov, subj, psid = session_ref
-        active = session.execute(
-            text("SELECT session_id FROM public.resolve_active_session(:p, :s, :sid)"),
-            {"p": prov, "s": subj, "sid": psid},
-        ).first()
-        if active is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active session required.")
-    still_entitled = session.execute(
-        text("SELECT public.is_active_entitled_cfo_reader(:wid)"),
-        {"wid": workspace_id},
-    ).scalar()
-    if not still_entitled:
+    row = session.execute(
+        text(
+            """
+            SELECT s.session_id,
+                   s.user_id,
+                   s.user_status,
+                   s.email_verified,
+                   s.session_status,
+                   s.expires_at,
+                   s.authenticated_at,
+                   s.session_revoked_after,
+                   now() AS db_now,
+                   public.is_active_entitled_cfo_reader(:wid) AS entitled
+              FROM public.resolve_active_session(:p, :s, :sid) AS s
+            """
+        ),
+        {"p": prov, "s": subj, "sid": psid, "wid": workspace_id},
+    ).mappings().first()
+    if (
+        row is None
+        or row["user_id"] != user_id
+        or row["session_status"] != "active"
+        or row["user_status"] != "active"
+        or not row["email_verified"]
+        or row["expires_at"] <= row["db_now"]
+        or (row["session_revoked_after"] is not None and row["authenticated_at"] <= row["session_revoked_after"])
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active session required.")
+    if not row["entitled"]:
         check_workspace_agent_access(
             session,
             user_id=user_id,
@@ -186,9 +216,10 @@ def get_cfo_intelligence(
     user_id: UUID,
     workspace_id: UUID,
     upload_id: UUID,
-    session_ref: tuple[str, str, str] | None = None,
+    session_ref: tuple[str, str, str],
     evaluation_date: date | None = None,
 ) -> dict[str, Any]:
+    validated_ref = _require_valid_session_ref(session_ref)
     upload_in, items_in = _load_consistent_snapshot(
         session, user_id=user_id, workspace_id=workspace_id, upload_id=upload_id
     )
@@ -196,7 +227,7 @@ def get_cfo_intelligence(
         intel = compute_cfo_intelligence(upload_in, items_in, evaluation_date=evaluation_date)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
-    _revalidate_delivery_authz(session, user_id=user_id, session_ref=session_ref, workspace_id=workspace_id)
+    _revalidate_delivery_authz(session, user_id=user_id, session_ref=validated_ref, workspace_id=workspace_id)
     return intel
 
 
@@ -206,17 +237,18 @@ def get_cfo_business_brief(
     user_id: UUID,
     workspace_id: UUID,
     upload_id: UUID,
-    session_ref: tuple[str, str, str] | None = None,
+    session_ref: tuple[str, str, str],
     evaluation_date: date | None = None,
 ) -> dict[str, Any]:
+    validated_ref = _require_valid_session_ref(session_ref)
     intel = get_cfo_intelligence(
         session,
         user_id=user_id,
         workspace_id=workspace_id,
         upload_id=upload_id,
-        session_ref=session_ref,
+        session_ref=validated_ref,
         evaluation_date=evaluation_date,
     )
     brief = render_business_brief(intel)
-    _revalidate_delivery_authz(session, user_id=user_id, session_ref=session_ref, workspace_id=workspace_id)
+    _revalidate_delivery_authz(session, user_id=user_id, session_ref=validated_ref, workspace_id=workspace_id)
     return brief
