@@ -23,11 +23,12 @@
 
 ## 2. Summary of Acceptance Evidence
 
-- **Local backend tests:** **`103 passed, 0 failed, 0 skipped, 0 warnings`** (`16.98s`)
-- **Phase 2 regression:** **`21 passed, 0 failed`** (`2.68s`)
-- **Total local:** **`124 passed, 0 failed, 0 skipped`**
+- **Local backend tests:** **`106 passed, 0 failed, 0 skipped, 0 warnings`** (`20.99s`)
+- **Phase 2 regression:** **`21 passed, 0 failed`** (`2.22s`)
+- **Total local:** **`127 passed, 0 failed, 0 skipped`**
+- **Final acceptance checks (`FA-F01`–`FA-F04`):** Real PostgreSQL audit trigger rejection (`SQLSTATE 53300`), real `verify_auth_database_compatibility()` against wrong roles / unavailable DB / real `0005` downgrade on `agentcloud_test` only, extended log-redaction matrix, and explicit scoping of dependency-level cancellation vs ASGI network interruption.
 - **Concurrency & cancellation repeats:** `F-A01`/`F-A03`/`F-A04` **`5/5`**; `FC-E03` **`10/10`**
-- **Database security:** `agentcloud_dev` & `agentcloud_test` at `20261214_0006`, `6` `FORCE RLS` tables, `verify_auth_database_compatibility` passing across all 5 security functions + `0006` contract, zero `PUBLIC`/`auth_sync` execute on runtime audit/session fns, zero `CREATE` privilege on `public` for `agentcloud_security_definer`.
+- **Database security:** `agentcloud_dev` & `agentcloud_test` at `20261214_0006`, `6` `FORCE RLS` tables, `leftover_trigger=0`, `verify_auth_database_compatibility` passing across all 5 security functions + `0006` contract indicator, zero `PUBLIC`/`auth_sync` execute on runtime audit/session fns, zero `CREATE` privilege on `public` for `agentcloud_security_definer`.
 - **Dependency security:** `pip check` clean; fresh 3× `pip-audit` **0 vulnerabilities**.
 - **Environment hygiene:** `backend/.env` gitignored, untracked, NTFS ACL protected.
 - **Expenditure:** **₹0 / $0**.

@@ -447,3 +447,183 @@ def test_fa07_logout_all_account_eligibility_and_ownership(pg_engines) -> None:
             text("SELECT session_revoked_after FROM public.users WHERE id = :uid").bindparams(uid=uid)
         ).scalar_one()
         assert cutoff is None
+
+
+@_PG_SKIP
+def test_faf01_real_postgres_audit_rejection_end_to_end(pg_engines, caplog) -> None:
+    """FA-F01: Real PostgreSQL BEFORE INSERT trigger rejects audit_events writes (SQLSTATE 53300)."""
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    uid, sub, em = _create_user(auth_sync_engine)
+    uid_la, sub_la, em_la = _create_user(auth_sync_engine)
+    client = _build_client(provider, app_engine, auth_sync_engine)
+
+    # Establish valid sessions for logout and logout-all BEFORE activating the PG audit outage.
+    tok_lo, sid_lo = _mint(provider, subject=sub, email=em)
+    assert client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok_lo}"}).status_code == 200
+    tok_la, sid_la = _mint(provider, subject=sub_la, email=em_la)
+    assert client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok_la}"}).status_code == 200
+
+    # Create a real PostgreSQL trigger on agentcloud_test ONLY (dropped in finally).
+    with Session(migrator) as s:
+        s.execute(
+            text(
+                """
+                CREATE OR REPLACE FUNCTION public._test_fail_audit_insert()
+                RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'REAL_PG_AUDIT_OUTAGE' USING ERRCODE = '53300';
+                END;
+                $$;
+                DROP TRIGGER IF EXISTS trg_test_fail_audit_insert ON public.audit_events;
+                CREATE TRIGGER trg_test_fail_audit_insert
+                BEFORE INSERT ON public.audit_events
+                FOR EACH ROW EXECUTE FUNCTION public._test_fail_audit_insert();
+                """
+            )
+        )
+        s.commit()
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="agentcloud.auth.audit"):
+            # 1. Invalid JWT stays 401 and emits sanitized alert.
+            assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer invalid-jwt"}).status_code == 401
+            assert any("auth_audit_persist_failed" in r.message for r in caplog.records)
+
+            # 2. New session registration fails 503 with ZERO unaudited rows committed in PostgreSQL.
+            tok_new, sid_new = _mint(provider, subject=sub, email=em)
+            r_new = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok_new}"})
+            assert r_new.status_code == 503
+            with Session(migrator) as rs:
+                assert (
+                    rs.execute(
+                        text(
+                            "SELECT count(*) FROM public.auth_sessions "
+                            "WHERE auth_provider = 'local_test' AND provider_session_id = :sid"
+                        ).bindparams(sid=sid_new)
+                    ).scalar_one()
+                    == 0
+                )
+
+            # 3. Logout commits local revocation despite real PG audit rejection.
+            assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {tok_lo}"}).status_code == 200
+            assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_lo}"}).status_code == 401
+            with Session(migrator) as rs:
+                assert (
+                    rs.execute(
+                        text(
+                            "SELECT status FROM public.auth_sessions "
+                            "WHERE auth_provider = 'local_test' AND provider_session_id = :sid"
+                        ).bindparams(sid=sid_lo)
+                    ).scalar_one()
+                    == "revoked"
+                )
+
+            # 4. Logout-all commits local revocation & cutoff despite real PG audit rejection.
+            assert client.post("/api/v1/auth/logout-all", headers={"Authorization": f"Bearer {tok_la}"}).status_code == 200
+            assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_la}"}).status_code == 401
+            with Session(migrator) as rs:
+                cutoff = rs.execute(
+                    text("SELECT session_revoked_after FROM public.users WHERE id = :uid").bindparams(uid=uid_la)
+                ).scalar_one()
+                assert cutoff is not None
+    finally:
+        with Session(migrator) as s:
+            s.execute(text("DROP TRIGGER IF EXISTS trg_test_fail_audit_insert ON public.audit_events"))
+            s.execute(text("DROP FUNCTION IF EXISTS public._test_fail_audit_insert()"))
+            s.commit()
+
+
+@_PG_SKIP
+def test_faf02_real_db_compatibility_states(pg_engines) -> None:
+    """FA-F02: Real verify_auth_database_compatibility() tested against real PG16 incompatible states."""
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    client = _build_client(provider, app_engine, auth_sync_engine)
+
+    # 1. Valid 20261214_0006 state passes.
+    verify_auth_database_compatibility(app_engine)
+
+    # 2. Wrong runtime roles fail closed.
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_database_compatibility(migrator)
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_database_compatibility(auth_sync_engine)
+
+    # 3. Unavailable DB fails closed.
+    bad_engine = create_engine("postgresql+psycopg://agentcloud_app:invalid@127.0.0.1:1/agentcloud_test")
+    try:
+        with pytest.raises(AuthConfigurationError):
+            verify_auth_database_compatibility(bad_engine)
+    finally:
+        bad_engine.dispose()
+
+    # 4. Real least-privilege check: even migrator cannot REVOKE EXECUTE on definer-owned audit fn directly.
+    from sqlalchemy.exc import ProgrammingError
+
+    with Session(migrator) as s:
+        with pytest.raises(ProgrammingError):
+            s.execute(
+                text(
+                    "REVOKE EXECUTE ON FUNCTION "
+                    "public.record_auth_audit_event(uuid, text, text, text, uuid, text, jsonb) FROM agentcloud_app"
+                )
+            )
+        s.rollback()
+
+    # 5. Real downgrade to 20261214_0005 on agentcloud_test ONLY -> rejected by real verifier & HTTP 503.
+    from alembic import command
+    from alembic.config import Config
+
+    prev_db_url = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = MIGRATOR_URL
+    cfg = Config()
+    cfg.set_main_option("script_location", "migrations")
+    cfg.set_main_option("path_separator", "os")
+    try:
+        command.downgrade(cfg, "20261214_0005")
+        with pytest.raises(AuthConfigurationError, match="20261214_0006"):
+            verify_auth_database_compatibility(app_engine)
+        assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer placeholder"}).status_code == 503
+        assert client.get("/api/health").status_code == 200
+    finally:
+        command.upgrade(cfg, "20261214_0006")
+        if prev_db_url is not None:
+            os.environ["DATABASE_URL"] = prev_db_url
+        else:
+            os.environ.pop("DATABASE_URL", None)
+
+    # Confirm 20261214_0006 restored cleanly.
+    verify_auth_database_compatibility(app_engine)
+
+
+@_PG_SKIP
+def test_faf03_extended_log_redaction_matrix(pg_engines, monkeypatch, caplog) -> None:
+    """FA-F03: Logs contain zero synthetic tokens, passwords, or secrets across failure & logout-all paths."""
+    _, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    _, sub, em = _create_user(auth_sync_engine)
+    tok, _ = _mint(provider, subject=sub, email=em)
+    sentinel_bad = "SYNTH_BAD_ACCESS_TOKEN_FA_F03"
+    sentinel_pw = "SYNTH_DB_SECRET_PW_FA_F03"
+    db_pw = make_url(APP_URL).password or ""
+    client = _build_client(provider, app_engine, auth_sync_engine)
+
+    with caplog.at_level(logging.DEBUG):
+        # Success + logout-all
+        assert client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+        assert client.post("/api/v1/auth/logout-all", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+        # Invalid token
+        assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {sentinel_bad}"}).status_code == 401
+        # Audit failure with synthetic secret inside exception message
+        def _fail_audit_secret(*args, **kwargs):
+            raise OperationalError("stmt", {}, Exception(f"password={sentinel_pw} token={tok}"))
+
+        monkeypatch.setattr("app.auth.audit._insert_auth_audit_event_on_session", _fail_audit_secret)
+        assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {sentinel_bad}"}).status_code == 401
+
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    for secret in (tok, sentinel_bad, sentinel_pw, f"Bearer {tok}"):
+        assert secret not in all_logs
+    if db_pw:
+        assert db_pw not in all_logs
