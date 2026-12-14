@@ -3,9 +3,9 @@
 **Status:** Draft PR — Pending Independent Review & Founder Merge Authorization  
 **Branch:** `phase3b4/agent-catalogue-entitlements`  
 **Merged Phase 3B.3 Baseline (`main`):** `09d1557139b8602ca388bde750d170e20b8fb17f` (PR #24)  
-**Database Revision:** `20261214_0007` (**zero new migrations required**)  
+**Database Revision:** `20261214_0008` (`agentcloud_dev` & `agentcloud_test`)  
 **Date:** 14 December 2026  
-**Additional Expenditure:** **₹0 / $0** (zero new dependencies, zero new tables, zero new roles)
+**Additional Expenditure:** **₹0 / $0** (zero new dependencies, zero new tables)
 
 ---
 
@@ -37,24 +37,38 @@ Located in `backend/app/entitlements/service.py`. Enforces all **7 fail-closed c
 6. Eligible `public.agent_catalogue` status (`status='active'`).
 7. Valid `public.agent_entitlements` row under `FORCE RLS` (`status IN ('trial','active') AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now())`).
 
-### 2.3 Permission Matrix (Zero Self-Provisioning)
+### 2.3 Permission Matrix & Trusted Operator Provisioning Boundary (`ED-01` Approved)
 
-| Action | `owner` | `admin` | `analyst` | `viewer` |
-|---|---|---|---|---|
-| Discover catalogue (`GET /api/v1/agents`) | ✓ | ✓ | ✓ | ✓ |
-| View workspace entitlements (`GET .../agents`) | ✓ | ✓ | ✓ | ✓ |
-| Execute entitled agent *(via `require_entitled_agent`)* | ✓ | ✓ | ✓ | — |
-| View entitled agent reports *(via `require_entitled_agent`)* | ✓ | ✓ | ✓ | ✓ |
-| Grant / revoke commercial entitlements | **Denied** | **Denied** | **Denied** | **Denied** |
+| Action | `owner` | `admin` | `analyst` | `viewer` | `agentcloud_entitlement_ops` |
+|---|---|---|---|---|---|
+| Discover catalogue (`GET /api/v1/agents`) | ✓ | ✓ | ✓ | ✓ | — |
+| View workspace entitlements (`GET .../agents`) | ✓ | ✓ | ✓ | ✓ | `ops_list_workspace_entitlements()` |
+| Execute entitled agent *(via `require_entitled_agent`)* | ✓ | ✓ | ✓ | — | — |
+| View entitled agent reports *(via `require_entitled_agent`)* | ✓ | ✓ | ✓ | ✓ | — |
+| Grant / revoke commercial entitlements | **Denied** | **Denied** | **Denied** | **Denied** | `ops_grant` / `ops_revoke` (CLI only) |
+
+### 2.4 Operator CLI Usage & Security Runbook (`ED-01`)
+```bash
+# Outside FastAPI runtime, using dedicated least-privilege agentcloud_entitlement_ops URL:
+export ENTITLEMENTS_OPS_DATABASE_URL="postgresql+psycopg://agentcloud_entitlement_ops:***@host:5432/db"
+python -m app.entitlements.operator_cli list --workspace-id <UUID>
+python -m app.entitlements.operator_cli grant --workspace-id <UUID> --agent-key cfo_agent --status trial --operator op:founder --valid-until 2027-01-14T00:00:00Z --commercial-ref PILOT-001
+python -m app.entitlements.operator_cli revoke --workspace-id <UUID> --agent-key cfo_agent --operator op:founder --reason trial_ended
+```
+- **Authentic audit:** Every grant/revoke writes a mandatory same-transaction `public.audit_events` row with `actor_type = 'platform_admin'`, `actor_user_id = NULL`, and sanitized commercial metadata (`operator_actor`, `agent_key`, `previous_status`, `new_status`, `valid_from`, `valid_until`, optional `commercial_ref`/`reason`). Failure (`SQLSTATE 53300`) rolls back the entitlement mutation atomically.
+- **Least privilege:** `PUBLIC`, `agentcloud_app`, `agentcloud_auth_sync`, and un-elevated `agentcloud_migrator` hold **zero `EXECUTE`** on all 3 `ops_*` functions.
 
 ---
 
-## 3. Decision Register
+## 3. Decision Register & Review Dispositions (`ED-01`, `ED-R01`–`ED-R03`)
 
-| ID | Decision | Status |
-|---|---|---|
-| **ED-01** | **Trusted entitlement-provisioning boundary:** No customer-facing grant/revoke endpoint and no new privileged DB login role are implemented in 3B.4. Provisioning stays strictly operator/migrator-controlled until the Founder approves a dedicated provisioning architecture (e.g., pilot admin CLI vs future billing webhook). | **Open — Needs Founder Approval Before Provisioning API** |
-| **ED-02** | **No execution-engine misrepresentation:** `cfo_agent` catalogue row returns `execution_engine_available: false` until Phase 3D/3E. | **Implemented** |
+| ID | Decision / Finding | Disposition | Status |
+|---|---|---|---|
+| **ED-01** | Trusted entitlement-provisioning boundary | Operator-controlled CLI via dedicated `agentcloud_entitlement_ops` role + 3 `SECURITY DEFINER` functions in `20261214_0008` (no customer-facing grant/revoke API, no billing platform) | **Approved & Implemented** |
+| **ED-02** | No execution-engine misrepresentation | `cfo_agent` returns `execution_engine_available: false` until Phase 3D/3E | **Implemented** |
+| **ED-R01** | Authorization vs operational availability | Added `execution_permitted`; `can_execute = execution_permitted and execution_engine_available` (strictly `False` while engine unavailable) | **Resolved** |
+| **ED-R02** | Concurrent authorization consistency | `check_workspace_agent_access()` consolidated into **one single SQL statement snapshot** under `READ COMMITTED`; fresh check required at every future CFO execution / sensitive data boundary | **Resolved** |
+| **ED-R03** | Audited entitlement provisioning | Implemented `ops_grant_agent_entitlement()` & `ops_revoke_agent_entitlement()` with mandatory same-tx `platform_admin` audit and rollback | **Resolved** |
 
 ---
 

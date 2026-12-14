@@ -745,7 +745,7 @@ def test_wrb04_migration_downgrade_refuses_archived_then_roundtrips(pg_env) -> N
                 ).scalar_one()
                 assert has_ws_upd is True
         finally:
-            command.upgrade(cfg, "20261214_0007")
+            command.upgrade(cfg, "head")
     finally:
         if prev_db_url is not None:
             os.environ["DATABASE_URL"] = prev_db_url

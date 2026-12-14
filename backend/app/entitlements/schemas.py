@@ -41,9 +41,11 @@ class WorkspaceAgentItem(BaseModel):
     entitlement_status: EntitlementStatus | None
     valid_from: datetime | None
     valid_until: datetime | None
+    # ED-R01: Distinguish role-based execution permission from operational engine readiness.
+    execution_permitted: bool
+    execution_engine_available: bool = False
     can_execute: bool
     can_view_reports: bool
-    execution_engine_available: bool = False
 
 
 class WorkspaceAgentListResponse(BaseModel):

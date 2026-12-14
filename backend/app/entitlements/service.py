@@ -126,6 +126,8 @@ def list_workspace_agents(
     items: list[WorkspaceAgentItem] = []
     for r in rows:
         entitled = bool(r["is_entitled"])
+        execution_permitted = entitled and my_role in EXECUTION_ALLOWED_ROLES
+        engine_available = False
         items.append(
             WorkspaceAgentItem(
                 agent_id=r["agent_id"],
@@ -137,9 +139,10 @@ def list_workspace_agents(
                 entitlement_status=r["entitlement_status"],
                 valid_from=r["valid_from"],
                 valid_until=r["valid_until"],
-                can_execute=entitled and my_role in EXECUTION_ALLOWED_ROLES,
+                execution_permitted=execution_permitted,
+                execution_engine_available=engine_available,
+                can_execute=execution_permitted and engine_available,
                 can_view_reports=entitled and my_role in REPORT_VIEW_ALLOWED_ROLES,
-                execution_engine_available=False,
             )
         )
     return WorkspaceAgentListResponse(workspace_id=workspace_id, my_role=my_role, items=items)
@@ -165,14 +168,30 @@ def check_workspace_agent_access(
     """
     set_transaction_tenant_context(session, user_id=actor_user_id, workspace_id=workspace_id)
 
-    # Checks 2, 3, 4: Active eligible user + active workspace + active membership.
-    role_row = session.execute(
+    # ED-R02: Evaluate all authorization checks against ONE consistent PostgreSQL statement snapshot.
+    row = session.execute(
         text(
             """
-            SELECT m.role
+            SELECT m.role AS workspace_role,
+                   c.id AS agent_id,
+                   c.agent_key AS agent_key,
+                   c.status AS catalogue_status,
+                   e.id AS entitlement_id,
+                   e.status AS entitlement_status
               FROM public.users AS u
               JOIN public.workspace_memberships AS m ON m.user_id = u.id
               JOIN public.workspaces AS w ON w.id = m.workspace_id
+              LEFT JOIN public.agent_catalogue AS c ON c.agent_key = :key
+              LEFT JOIN LATERAL (
+                  SELECT ae.id, ae.status
+                    FROM public.agent_entitlements AS ae
+                   WHERE ae.workspace_id = :wid
+                     AND ae.agent_id = c.id
+                     AND ae.status IN ('trial', 'active')
+                     AND ae.valid_from <= pg_catalog.now()
+                     AND (ae.valid_until IS NULL OR ae.valid_until > pg_catalog.now())
+                   LIMIT 1
+              ) AS e ON true
              WHERE u.id = :uid
                AND u.status = 'active'
                AND u.email_verified = true
@@ -182,61 +201,31 @@ def check_workspace_agent_access(
                AND m.status = 'active'
             """
         ),
-        {"uid": actor_user_id, "wid": workspace_id},
-    ).scalar_one_or_none()
-    if role_row is None:
+        {"uid": actor_user_id, "wid": workspace_id, "key": agent_key},
+    ).mappings().one_or_none()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Workspace not found.",
         )
 
-    ws_role = str(role_row)
-    # Check 5: Role check.
+    ws_role = str(row["workspace_role"])
     if ws_role not in allowed_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient workspace role for this agent action.",
         )
-
-    # Check 6: Agent catalogue status.
-    cat_row = session.execute(
-        text(
-            """
-            SELECT id, agent_key, status
-              FROM public.agent_catalogue
-             WHERE agent_key = :key
-            """
-        ),
-        {"key": agent_key},
-    ).mappings().one_or_none()
-    if cat_row is None:
+    if row["agent_id"] is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Requested agent was not found.",
         )
-    if cat_row["status"] != "active":
+    if row["catalogue_status"] != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Requested agent is not currently available.",
         )
-
-    # Check 7: Valid workspace entitlement under FORCE RLS (entitlements_tenant_select).
-    ent_row = session.execute(
-        text(
-            """
-            SELECT id, status
-              FROM public.agent_entitlements
-             WHERE workspace_id = :wid
-               AND agent_id = :aid
-               AND status IN ('trial', 'active')
-               AND valid_from <= pg_catalog.now()
-               AND (valid_until IS NULL OR valid_until > pg_catalog.now())
-             LIMIT 1
-            """
-        ),
-        {"wid": workspace_id, "aid": cat_row["id"]},
-    ).mappings().one_or_none()
-    if ent_row is None:
+    if row["entitlement_id"] is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Workspace does not have an active entitlement for this agent.",
@@ -246,10 +235,10 @@ def check_workspace_agent_access(
         user_id=actor_user_id,
         workspace_id=workspace_id,
         workspace_role=ws_role,
-        agent_id=cat_row["id"],
-        agent_key=cat_row["agent_key"],
-        entitlement_id=ent_row["id"],
-        entitlement_status=ent_row["status"],
+        agent_id=row["agent_id"],
+        agent_key=row["agent_key"],
+        entitlement_id=row["entitlement_id"],
+        entitlement_status=row["entitlement_status"],
     )
 
 

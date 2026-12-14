@@ -4,17 +4,20 @@ from datetime import UTC, datetime, timedelta
 import os
 import uuid
 
+from alembic import command
+from alembic.config import Config
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.auth.local_test_provider import LocalTestAuthProvider
 from app.auth.sync import create_auth_sync_engine
 from app.db.context import set_transaction_tenant_context
 from app.db.session import create_database_engine
+from app.entitlements.operator_cli import cmd_grant, cmd_list, cmd_revoke
 from app.entitlements.service import (
     EXECUTION_ALLOWED_ROLES,
     REPORT_VIEW_ALLOWED_ROLES,
@@ -25,6 +28,7 @@ from app.main import create_app
 MIGRATOR_URL = os.getenv("POSTGRES_TEST_MIGRATOR_URL")
 APP_URL = os.getenv("POSTGRES_TEST_APP_URL")
 AUTH_SYNC_URL = os.getenv("POSTGRES_TEST_AUTH_SYNC_URL")
+OPS_URL = os.getenv("POSTGRES_TEST_ENTITLEMENT_OPS_URL")
 
 requires_pg = pytest.mark.skipif(
     not (MIGRATOR_URL and APP_URL and AUTH_SYNC_URL),
@@ -111,7 +115,11 @@ def test_catalogue_discovery_and_workspace_entitlement_matrix(pg_env) -> None:
         # Non-entitled workspace A denies access (403) and shows entitled=False.
         wa_list = client.get(f"/api/v1/workspaces/{ws_a}/agents", headers=_auth(owner_tok)).json()
         wa_cfo = next(i for i in wa_list["items"] if i["agent_key"] == "cfo_agent")
-        assert wa_cfo["entitled"] is False and wa_cfo["can_execute"] is False and wa_cfo["can_view_reports"] is False
+        assert wa_cfo["entitled"] is False
+        assert wa_cfo["execution_permitted"] is False
+        assert wa_cfo["execution_engine_available"] is False
+        assert wa_cfo["can_execute"] is False
+        assert wa_cfo["can_view_reports"] is False
         with Session(app_engine) as s:
             with pytest.raises(HTTPException) as exc:
                 check_workspace_agent_access(s, actor_user_id=owner_id, workspace_id=uuid.UUID(ws_a), agent_key="cfo_agent")
@@ -132,11 +140,15 @@ def test_catalogue_discovery_and_workspace_entitlement_matrix(pg_env) -> None:
             ).scalar_one()
             s.commit()
 
-        # Analyst can execute and view; viewer can view only (cannot execute).
+        # ED-R01: Analyst has execution_permitted=True, execution_engine_available=False -> can_execute=False!
         wa_ana = next(i for i in client.get(f"/api/v1/workspaces/{ws_a}/agents", headers=_auth(analyst_tok)).json()["items"] if i["agent_key"] == "cfo_agent")
         wa_vie = next(i for i in client.get(f"/api/v1/workspaces/{ws_a}/agents", headers=_auth(viewer_tok)).json()["items"] if i["agent_key"] == "cfo_agent")
-        assert wa_ana["entitled"] is True and wa_ana["can_execute"] is True and wa_ana["can_view_reports"] is True
-        assert wa_vie["entitled"] is True and wa_vie["can_execute"] is False and wa_vie["can_view_reports"] is True
+        assert wa_ana["entitled"] is True and wa_ana["execution_permitted"] is True
+        assert wa_ana["execution_engine_available"] is False and wa_ana["can_execute"] is False
+        assert wa_ana["can_view_reports"] is True
+        assert wa_vie["entitled"] is True and wa_vie["execution_permitted"] is False
+        assert wa_vie["execution_engine_available"] is False and wa_vie["can_execute"] is False
+        assert wa_vie["can_view_reports"] is True
 
         with Session(app_engine) as s:
             ctx = check_workspace_agent_access(
@@ -277,3 +289,162 @@ def test_entitlement_lifecycle_windows_inactive_agent_and_direct_sql_denial(pg_e
         s.execute(text("DELETE FROM public.workspaces WHERE id = :wid"), {"wid": ws_id})
         s.execute(text("DELETE FROM public.agent_catalogue WHERE id = :id"), {"id": soon_id})
         s.commit()
+
+
+@requires_pg
+def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) -> None:
+    migrator, app_engine, auth_sync_engine = pg_env
+    # Verify PUBLIC, agentcloud_app, agentcloud_auth_sync, and even un-elevated migrator
+    # hold ZERO EXECUTE on ops_* functions.
+    with Session(migrator) as s:
+        for sig in (
+            "public.ops_list_workspace_entitlements(uuid)",
+            "public.ops_grant_agent_entitlement(uuid,text,text,text,text,timestamptz,timestamptz,text)",
+            "public.ops_revoke_agent_entitlement(uuid,text,text,text)",
+        ):
+            for role in ("public", "agentcloud_app", "agentcloud_auth_sync", "agentcloud_migrator"):
+                assert (
+                    s.execute(
+                        text("SELECT has_function_privilege(:role, :sig, 'EXECUTE')"),
+                        {"role": role, "sig": sig},
+                    ).scalar_one()
+                    is False
+                )
+
+    if not OPS_URL:
+        # Local dev DB does not yet have agentcloud_entitlement_ops login password provisioned;
+        # Linux CI provisions agentcloud_entitlement_ops and runs the full live CLI matrix below.
+        pytest.skip("POSTGRES_TEST_ENTITLEMENT_OPS_URL not configured locally (runs live in CI).")
+
+    ops_engine = create_engine(OPS_URL, future=True)
+    try:
+
+        email = f"opscli-{uuid.uuid4().hex[:8]}@example.com"
+        with Session(auth_sync_engine) as s:
+            owner_id = s.execute(
+                text("SELECT public.upsert_identity_user('local_test', :sub, :email, 'Ops Owner', true)"),
+                {"sub": f"sub-ops-{uuid.uuid4().hex[:8]}", "email": email},
+            ).scalar_one()
+            s.commit()
+
+        with Session(app_engine) as s:
+            set_transaction_tenant_context(s, user_id=owner_id)
+            ws_id = s.execute(
+                text("SELECT public.create_workspace_with_owner('Ops Co', :slug)"),
+                {"slug": f"ops-{uuid.uuid4().hex[:8]}"},
+            ).scalar_one()
+            s.commit()
+
+        # Trial without valid_until rejected (22023 TRIAL_EXPIRY_REQUIRED).
+        with pytest.raises(DBAPIError, match="TRIAL_EXPIRY_REQUIRED"):
+            cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="trial", operator="op:founder")
+
+        # Invalid validity window rejected (22023 INVALID_VALIDITY_WINDOW).
+        now = datetime.now(UTC)
+        with pytest.raises(DBAPIError, match="INVALID_VALIDITY_WINDOW"):
+            cmd_grant(
+                ops_engine,
+                workspace_id=ws_id,
+                agent_key="cfo_agent",
+                status="trial",
+                operator="op:founder",
+                valid_from=now,
+                valid_until=now - timedelta(hours=1),
+            )
+
+        # Grant trial with expiry -> succeeds and emits platform_admin audit (actor_user_id IS NULL).
+        ent_id = cmd_grant(
+            ops_engine,
+            workspace_id=ws_id,
+            agent_key="cfo_agent",
+            status="trial",
+            operator="op:founder",
+            valid_until=now + timedelta(days=14),
+            commercial_ref="PILOT-001",
+        )
+        items = cmd_list(ops_engine, workspace_id=ws_id)
+        assert len(items) == 1 and items[0]["entitlement_id"] == str(ent_id)
+
+        # Duplicate active/trial grant rejected (23505 ENTITLEMENT_ALREADY_ACTIVE).
+        with pytest.raises(DBAPIError, match="ENTITLEMENT_ALREADY_ACTIVE"):
+            cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="active", operator="op:founder")
+
+        # Verify authentic platform_admin audit row.
+        with Session(migrator) as s:
+            aud = s.execute(
+                text(
+                    """
+                    SELECT actor_type, actor_user_id, event_type, outcome, metadata_sanitized
+                      FROM public.audit_events
+                     WHERE workspace_id = :wid AND target_id = :tid AND event_type = 'entitlement.granted'
+                    """
+                ),
+                {"wid": ws_id, "tid": ent_id},
+            ).one()
+            assert aud[0] == "platform_admin" and aud[1] is None and aud[3] == "success"
+            assert aud[4]["operator_actor"] == "op:founder"
+            assert aud[4]["commercial_ref"] == "PILOT-001"
+
+        # Mandatory audit-failure rollback (SQLSTATE 53300) on revoke & grant.
+        try:
+            with Session(migrator) as s:
+                s.execute(
+                    text(
+                        """
+                        CREATE OR REPLACE FUNCTION public.fn_test_fail_ent_audit()
+                        RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN
+                            RAISE EXCEPTION USING ERRCODE = '53300', MESSAGE = 'TEST_ENT_AUDIT_FAIL';
+                        END;
+                        $$;
+                        DROP TRIGGER IF EXISTS trg_test_fail_ent_audit ON public.audit_events;
+                        CREATE TRIGGER trg_test_fail_ent_audit
+                        BEFORE INSERT ON public.audit_events
+                        FOR EACH ROW EXECUTE FUNCTION public.fn_test_fail_ent_audit();
+                        """
+                    )
+                )
+                s.commit()
+            with pytest.raises(DBAPIError):
+                cmd_revoke(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", operator="op:founder", reason="failtest")
+        finally:
+            with Session(migrator) as s:
+                s.execute(text("DROP TRIGGER IF EXISTS trg_test_fail_ent_audit ON public.audit_events"))
+                s.execute(text("DROP FUNCTION IF EXISTS public.fn_test_fail_ent_audit()"))
+                s.commit()
+
+        # Entitlement must still be trial after rolled-back revoke.
+        assert cmd_list(ops_engine, workspace_id=ws_id)[0]["status"] == "trial"
+
+        # Valid revoke succeeds; repeat revoke returns None with zero duplicate audit.
+        assert cmd_revoke(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", operator="op:founder", reason="trial_ended") == ent_id
+        assert cmd_revoke(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", operator="op:founder", reason="repeat") is None
+
+        with Session(migrator) as s:
+            rev_cnt = s.execute(
+                text("SELECT count(*) FROM public.audit_events WHERE workspace_id = :wid AND event_type = 'entitlement.revoked'"),
+                {"wid": ws_id},
+            ).scalar_one()
+            assert rev_cnt == 1
+
+        # Migration 0008 <-> 0007 roundtrip.
+        cfg = Config()
+        cfg.set_main_option("script_location", "migrations")
+        cfg.set_main_option("sqlalchemy.url", MIGRATOR_URL)
+        prev = os.environ.get("DATABASE_URL")
+        os.environ["DATABASE_URL"] = MIGRATOR_URL
+        try:
+            command.downgrade(cfg, "20261214_0007")
+            command.upgrade(cfg, "20261214_0008")
+        finally:
+            if prev is not None:
+                os.environ["DATABASE_URL"] = prev
+            else:
+                os.environ.pop("DATABASE_URL", None)
+
+        with Session(migrator) as s:
+            s.execute(text("DELETE FROM public.workspaces WHERE id = :wid"), {"wid": ws_id})
+            s.commit()
+    finally:
+        if OPS_URL:
+            ops_engine.dispose()
