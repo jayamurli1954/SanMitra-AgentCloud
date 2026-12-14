@@ -34,6 +34,19 @@
 | 22 | Pool reuse & `SET LOCAL` isolation | Sequential User A → User B on `pool_size=1` shows zero session/user leakage | Pool Safety |
 | 23 | Migration roundtrip | `upgrade head` → `downgrade 20261211_0002` → `upgrade head` clean in `agentcloud_test` | Migration |
 | 24 | Full regression baseline | Existing **71 backend** + **21 Phase 2** tests pass, 0 failed, 0 skipped, 0 warnings | Regression |
+| 25 | Client identity override attempts (`SD-R01`) | Payload/header overrides for `provider`/`subject`/`session_id` ignored or rejected | `SD-R01` |
+| 26 | NULL & malformed SQL function params (`SD-R04`) | `NULL` lifetime, `0`, `604801`, `NULL`/blank strings raise `SQLSTATE 22023` | `SD-R04` |
+| 27 | Non-finite timestamps (`SD-R04`) | `'infinity'` / `'-infinity'` `authenticated_at` rejected by SQL & CHECK constraint | `SD-R04` |
+| 28 | 7-day DB-level lifetime constraint (`SD-02`/`SD-R04`) | Direct insert with `expires_at > authenticated_at + 604800s` fails CHECK constraint | `SD-02` |
+| 29 | Registration after lock wait (`SD-R02`) | `clock_timestamp()` captured post-lock prevents stale transaction start skew | `SD-R02` |
+| 30 | `logout-all` cutoff timing (`SD-R02`/`SD-03`) | Cutoff reflects post-lock wall clock and never moves backwards (`GREATEST`) | `SD-03` |
+| 31 | Concurrent cross-user session ownership collision (`SD-R05`) | Two distinct users racing on same `(provider, sid)`: 1 succeeds, 1 raises `SESSION_OWNERSHIP_CONFLICT`; zero transfer | `SD-R05` |
+| 32 | Changed original `authenticated_at` (`SD-R03`) | Re-registering existing `(provider, sid)` with different `authenticated_at` raises `SESSION_AUTH_TIME_MISMATCH` | `SD-R03` |
+| 33 | Physical user deletion blocked (`SD-R06`) | `DELETE FROM public.users` fails with FK restrict while tombstone rows exist | `SD-R06` |
+| 34 | Expired-session logout semantics (`SD-R07`) | `revoke_auth_session` returns `'already_expired'`, preserves `'expired'`, never sets `revoked_at` | `SD-R07` |
+| 35 | `logout-all` count excludes already-expired (`SD-04`/`SD-R07`) | Elapsed active rows become `'expired'` and are excluded from returned integer count | `SD-R07` |
+| 36 | Direct `auth_sessions` `SELECT` denied (`SD-R08`) | `agentcloud_app` receives `ProgrammingError` (`permission denied`) on direct `SELECT/INSERT/UPDATE/DELETE` | `SD-R08` |
+| 37 | Exact migration/model parity (`SD-R09`) | Alembic metadata check confirms partial index `ix_auth_sessions_expires_at`, `RESTRICT` FK, and all CHECK constraints match | `SD-R09` |
 
 ---
 
@@ -43,7 +56,7 @@
 - Standalone PostgreSQL security preflight verifies:
   - `alembic_version == '20261214_0003'` on `agentcloud_test` and `agentcloud_dev`.
   - `force_rls_tables == 6` (`users`, `workspaces`, `workspace_memberships`, `agent_entitlements`, `audit_events`, `auth_sessions`).
-  - All 4 session functions owned by `agentcloud_security_definer`, `PUBLIC` & `agentcloud_auth_sync` denied, `agentcloud_app` granted `EXECUTE` only (no direct `INSERT`/`UPDATE`/`DELETE` on `auth_sessions`).
+  - All 4 session functions owned by `agentcloud_security_definer`, `PUBLIC` & `agentcloud_auth_sync` denied, `agentcloud_app` granted `EXECUTE` only (**zero** direct `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `auth_sessions`, `SD-R08`).
 - `pip check` clean; `pip-audit` (runtime, dev, installed `.venv`) **0 vulnerabilities**.
 - Zero `/api/v1/auth/*` routes mounted (held until Phase 3B.2E per `FC-06`).
 - `backend/.env` remains gitignored, untracked, and NTFS ACL-protected.

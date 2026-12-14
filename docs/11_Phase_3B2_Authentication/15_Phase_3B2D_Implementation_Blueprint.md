@@ -47,9 +47,11 @@ Phase 3B.2D bridges the critical gap between a **verified identity** (Phase 3B.2
 | Refresh token rotation | Provider-managed | Supabase Auth SDK (`persistSession: false`) |
 | Session identity | Provider `session_id` | UUID/non-empty string; **no `jti` fallback** |
 | Original auth time | `session_created_at` | Authoritative session-bound claim (Custom Access Token Hook); **never** `iat` or `last_sign_in_at` |
-| Local logout enforcement | Immediate on commit | `auth_sessions.status = 'revoked'` + `revoked_at = now()` |
-| Revoked/expired reactivation | **Prohibited** | Terminal state check in `register_auth_session()` & `resolve_active_session()` |
-| Missing `session_created_at` | **Fail closed** | Rejected before DB write (`InvalidTokenError` / SQL `RAISE EXCEPTION`) |
+| Local logout enforcement | Immediate on commit | `auth_sessions.status = 'revoked'` + `revoked_at = clock_timestamp()` (`SD-R02`); explicit outcomes `'revoked'`, `'already_revoked'`, `'already_expired'`, `'not_found'` (`SD-R07`) |
+| Revoked/expired reactivation | **Prohibited** | Terminal state check in `register_auth_session()`, `resolve_active_session()`, & `revoke_auth_session()` |
+| Missing `session_created_at` | **Fail closed** | Rejected before DB write (`InvalidTokenError` / SQLSTATE `22023`) |
+| Direct `auth_sessions` table access | **Denied (`SD-R08`)** | Zero direct `SELECT`/`INSERT`/`UPDATE`/`DELETE` grants on `agentcloud_app` |
+| Physical user deletion with tombstones | **Blocked (`SD-R06`)** | `ON DELETE RESTRICT` on `auth_sessions.user_id`; soft delete remains standard |
 | Raw token storage in DB | **Prohibited** | Zero access/refresh tokens or hashes persisted in `auth_sessions` |
 
 ---
@@ -71,7 +73,7 @@ Inspection of `backend/app/auth/provider.py` and `backend/app/auth/local_test_pr
 1. **Cryptographically verify bearer JWT** (`provider.verify_access_token(token)`).
 2. **Commit local PostgreSQL revocation FIRST** (`revoke_auth_session()` or `revoke_all_user_sessions()`). Once committed, the session is immediately dead in AgentCloud regardless of Supabase availability.
 3. **Best-effort bounded provider logout** (`await provider.revoke_provider_session(token, scope="local"|"global")`), bounded by existing `AUTH_HTTP_TIMEOUT_SECONDS` (5s). Provider failure **never** rolls back or restores local access, and **no raw tokens** are stored in any retry queue or log.
-4. Return structured outcome `SessionRevocationResult(session_id, status, local_revoked=True, provider_revoked: bool)`.
+4. Return structured outcome `SessionRevocationResult(session_id, status, local_revoked: bool, outcome: str, provider_revoked: bool)`. *(See `17_Phase_3B2D_Session_Security_and_Privilege_Design.md` for approved decisions `SD-01`–`SD-05` and complete executable SQL per `SD-R10`.)*
 
 ---
 
