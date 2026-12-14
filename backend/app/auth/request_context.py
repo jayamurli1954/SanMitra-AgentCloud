@@ -1,16 +1,22 @@
-"""Phase 3B.2E request-scoped database security and verified identity context."""
+"""Phase 3B.2E request-scoped database security and verified identity context (EI-R04/R05/R06)."""
 
 from collections.abc import Generator
 from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.audit import emit_auth_audit_event
 from app.auth.dependencies import get_auth_provider, get_bearer_token
-from app.auth.provider import AuthError, AuthProvider
-from app.auth.sessions import ActiveSessionRecord, resolve_session_from_access_token
+from app.auth.provider import AuthConfigurationError, AuthError, AuthProvider
+from app.auth.sessions import (
+    ActiveSessionRecord,
+    _verify_session_runtime_role_on_session,
+    resolve_session_from_access_token,
+)
 from app.auth.sync import auth_error_to_http_exception
 from app.db.context import set_transaction_tenant_context
 
@@ -20,6 +26,47 @@ class AuthenticatedContext:
     """Verified server-side identity + active local session (never from client payloads)."""
 
     session: ActiveSessionRecord
+
+
+def verify_auth_database_compatibility(app_engine: Engine) -> None:
+    """
+    Fail-closed compatibility gate verifying required migration 0004 security contracts
+    are installed and the legacy unguarded 3-arg logout-all overload is absent (EI-R06).
+    """
+    with Session(app_engine) as session:
+        try:
+            _verify_session_runtime_role_on_session(session)
+            has_audit = session.execute(
+                text(
+                    "SELECT pg_catalog.has_function_privilege("
+                    "current_user, "
+                    "'public.record_auth_audit_event(uuid,text,text,text,uuid,text,jsonb)', "
+                    "'EXECUTE')"
+                )
+            ).scalar_one()
+            has_legacy_logout_all = session.execute(
+                text(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_proc AS p
+                        JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                        WHERE n.nspname = 'public'
+                          AND p.proname = 'revoke_all_user_sessions'
+                          AND p.pronargs = 3
+                    )
+                    """
+                )
+            ).scalar_one()
+            session.rollback()
+        except (DBAPIError, AuthConfigurationError) as exc:
+            session.rollback()
+            raise AuthConfigurationError("Authentication database compatibility check failed.") from exc
+
+    if not has_audit:
+        raise AuthConfigurationError("Missing required record_auth_audit_event() function.")
+    if has_legacy_logout_all:
+        raise AuthConfigurationError("Legacy unguarded 3-arg revoke_all_user_sessions() detected.")
 
 
 def get_app_engine(request: Request) -> Engine:
@@ -42,10 +89,24 @@ def get_auth_sync_engine(request: Request) -> Engine:
     return engine
 
 
+def require_auth_db_compatible(
+    app_engine: Engine = Depends(get_app_engine),
+) -> Engine:
+    """Fail-closed per-router compatibility gate blocking auth routes on incompatible DBs (EI-R06)."""
+    try:
+        verify_auth_database_compatibility(app_engine)
+    except AuthConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service unavailable.",
+        ) from exc
+    return app_engine
+
+
 async def get_active_session_context(
     token: str = Depends(get_bearer_token),
     provider: AuthProvider = Depends(get_auth_provider),
-    app_engine: Engine = Depends(get_app_engine),
+    app_engine: Engine = Depends(require_auth_db_compatible),
 ) -> AuthenticatedContext:
     """
     Verify JWT, validate session_created_at, and resolve an active, non-revoked,
@@ -75,11 +136,13 @@ def get_authenticated_db_session(
 ) -> Generator[Session, None, None]:
     """
     Provide a request-scoped SQLAlchemy Session bound strictly to verified
-    transaction-local identity (`SET LOCAL app.current_user_id`), guaranteeing
-    rollback on error and clean connection release to the pool.
+    transaction-local identity (`SET LOCAL app.current_user_id`), verifying the
+    restricted `agentcloud_app` runtime role on the EXACT SAME connection before
+    setting context or executing protected queries (EI-R04).
     """
     db_session = Session(app_engine)
     try:
+        _verify_session_runtime_role_on_session(db_session)
         set_transaction_tenant_context(db_session, user_id=ctx.session.user_id)
         yield db_session
         db_session.commit()

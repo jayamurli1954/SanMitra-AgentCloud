@@ -1,6 +1,9 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import os
+import threading
+import time
 import uuid
 
 from fastapi.testclient import TestClient
@@ -10,11 +13,19 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
-from app.auth.audit import record_auth_audit_event_sync, sanitize_auth_metadata
+from app.auth.audit import (
+    AuthAuditPersistenceError,
+    record_auth_audit_event_sync,
+    sanitize_auth_metadata,
+)
 from app.auth.dependencies import get_auth_provider
 from app.auth.local_test_provider import LocalTestAuthProvider
-from app.auth.provider import AuthProviderUnavailableError
-from app.auth.request_context import get_app_engine, get_auth_sync_engine
+from app.auth.provider import AuthConfigurationError, AuthProviderUnavailableError
+from app.auth.request_context import (
+    get_app_engine,
+    get_auth_sync_engine,
+    verify_auth_database_compatibility,
+)
 from app.auth.sessions import (
     SessionConflictError,
     SessionExpiredError,
@@ -110,8 +121,21 @@ def test_sanitize_auth_metadata_rejects_disallowed_keys_and_oversize() -> None:
         sanitize_auth_metadata({"password": "secret"})
     with pytest.raises(ValueError, match="Disallowed"):
         sanitize_auth_metadata({"raw_token": "eyJ..."})
-    with pytest.raises(ValueError, match="size"):
+    with pytest.raises(ValueError, match="controlled identifier"):
         sanitize_auth_metadata({"reason_code": "x" * 1200})
+    # EI-R01: Free-text, nested objects/arrays, invalid enumerations rejected.
+    with pytest.raises(ValueError, match="controlled identifier"):
+        sanitize_auth_metadata({"reason_code": "arbitrary sensitive free text"})
+    with pytest.raises(ValueError, match="Nested"):
+        sanitize_auth_metadata({"reason_code": {"nested": "bad"}})
+    with pytest.raises(ValueError, match="Nested"):
+        sanitize_auth_metadata({"provider": ["local_test"]})
+    with pytest.raises(ValueError, match="provider"):
+        sanitize_auth_metadata({"provider": "unknown_idp"})
+    with pytest.raises(ValueError, match="http_status"):
+        sanitize_auth_metadata({"http_status": 999})
+    with pytest.raises(ValueError, match="boolean"):
+        sanitize_auth_metadata({"provider_revoked": "true"})
 
 
 @_PG_SKIP
@@ -120,6 +144,16 @@ def test_auth_audit_allowlist_privileges_and_append_only_e01(pg_engines) -> None
     uid, _, _ = _create_user(auth_sync_engine)
 
     # 1. Valid authenticated and system events persist with workspace_id=NULL.
+    with pytest.raises(ValueError, match="target_id"):
+        record_auth_audit_event_sync(
+            app_engine,
+            event_type="auth.session.created",
+            outcome="success",
+            actor_type="user",
+            actor_user_id=uid,
+            target_type="auth_session",
+            metadata={"provider": "local_test"},
+        )
     a1 = record_auth_audit_event_sync(
         app_engine,
         event_type="auth.session.created",
@@ -127,7 +161,8 @@ def test_auth_audit_allowlist_privileges_and_append_only_e01(pg_engines) -> None
         actor_type="user",
         actor_user_id=uid,
         target_type="auth_session",
-        metadata={"provider": "local_test"},
+        target_id=uuid.uuid4(),
+        metadata={"provider": "local_test", "session_outcome": "active"},
     )
     a2 = record_auth_audit_event_sync(
         app_engine,
@@ -312,16 +347,176 @@ def test_auth_api_e2e_and_pool_isolation(pg_engines) -> None:
     assert r_la.json()["revoked_active_count"] == 1
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 401
 
-    # 7. Verify transaction-local context cleared after commit & rollback on same pooled connection.
+    # 7. Verify transaction-local context cleared after commit, rollback & exception on same physical connection (EI-R08).
     uid_check = uuid.UUID(body_a["user"]["id"])
     with Session(app_engine) as s:
         conn_id_1 = id(s.connection().connection.dbapi_connection)
         set_transaction_tenant_context(s, user_id=uid_check)
+        s.commit()
+    with Session(app_engine) as s:
+        assert id(s.connection().connection.dbapi_connection) == conn_id_1
+        assert s.execute(text("SELECT NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')")).scalar_one() is None
+        set_transaction_tenant_context(s, user_id=uid_check)
         s.rollback()
     with Session(app_engine) as s:
-        conn_id_2 = id(s.connection().connection.dbapi_connection)
-        current_uid = s.execute(
-            text("SELECT NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')")
+        assert id(s.connection().connection.dbapi_connection) == conn_id_1
+        assert s.execute(text("SELECT NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')")).scalar_one() is None
+        set_transaction_tenant_context(s, user_id=uid_check)
+        try:
+            raise RuntimeError("simulated handler error")
+        except RuntimeError:
+            s.rollback()
+    with Session(app_engine) as s:
+        assert id(s.connection().connection.dbapi_connection) == conn_id_1
+        assert s.execute(text("SELECT NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')")).scalar_one() is None
+
+    # 8. Cross-user SELECT on public.users returns 0 rows under FORCE RLS (EI-R08).
+    uid_b = uuid.UUID(r_me_b.json()["id"])
+    with Session(app_engine) as s:
+        set_transaction_tenant_context(s, user_id=uid_check)
+        cross_rows = s.execute(
+            text("SELECT id FROM public.users WHERE id = :other_id").bindparams(other_id=uid_b)
+        ).all()
+        assert cross_rows == []
+        s.rollback()
+
+    # 9. EI-R02: Verify logout & logout-all audit rows attribute verified user_id.
+    migrator = create_engine(MIGRATOR_URL, pool_pre_ping=True)
+    try:
+        with Session(migrator) as s:
+            lo_row = s.execute(
+                text(
+                    "SELECT actor_type, actor_user_id, target_type, target_id "
+                    "FROM public.audit_events "
+                    "WHERE event_type = 'auth.logout.succeeded' AND actor_user_id = :uid "
+                    "ORDER BY created_at DESC LIMIT 1"
+                ).bindparams(uid=uid_check)
+            ).one()
+            assert lo_row[0] == "user" and lo_row[1] == uid_check and lo_row[2] == "auth_session" and lo_row[3] is not None
+            la_row = s.execute(
+                text(
+                    "SELECT actor_type, actor_user_id, target_type, target_id "
+                    "FROM public.audit_events "
+                    "WHERE event_type = 'auth.logout_all.succeeded' AND actor_user_id = :uid "
+                    "ORDER BY created_at DESC LIMIT 1"
+                ).bindparams(uid=uid_b)
+            ).one()
+            assert la_row[0] == "user" and la_row[1] == uid_b and la_row[2] == "auth_session" and la_row[3] is not None
+    finally:
+        migrator.dispose()
+
+
+@_PG_SKIP
+def test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06(pg_engines, monkeypatch) -> None:
+    migrator, app_engine, auth_sync_engine = pg_engines
+    # EI-R06: Compatibility gate passes for agentcloud_app, fails closed for wrong roles.
+    verify_auth_database_compatibility(app_engine)
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_database_compatibility(migrator)
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_database_compatibility(auth_sync_engine)
+
+    # EI-R03: If mandatory auth.session.created audit fails, /session returns 503 AND revokes the session!
+    provider = LocalTestAuthProvider(environment="test")
+    application = create_app()
+    application.dependency_overrides[get_auth_provider] = lambda: provider
+    application.dependency_overrides[get_app_engine] = lambda: app_engine
+    application.dependency_overrides[get_auth_sync_engine] = lambda: auth_sync_engine
+    client = TestClient(application)
+    assert client.get("/api/health").status_code == 200
+
+    async def _fail_only_session_created(*args, **kwargs):
+        if kwargs.get("event_type") == "auth.session.created":
+            raise AuthAuditPersistenceError("audit storage unavailable")
+        return uuid.uuid4()
+
+    monkeypatch.setattr("app.api.v1.auth.emit_auth_audit_event", _fail_only_session_created)
+    tok, _ = _mint(provider, subject=str(uuid.uuid4()), email=f"auditfail-{uuid.uuid4().hex[:8]}@example.test")
+    resp = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code == 503
+    # Compensating revocation guarantees the unaudited session cannot be used on /me!
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+@_PG_SKIP
+def test_concurrent_logout_all_and_lock_wait_revocation_ei_r07(pg_engines) -> None:
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    uid, sub, em = _create_user(auth_sync_engine)
+    now = datetime.now(UTC).replace(microsecond=0)
+
+    # 1. Two simultaneous logout-all calls with same initiating session -> exactly 1 succeeds, 1 fails closed.
+    tok, _ = _mint(provider, subject=sub, email=em, session_created_at=now)
+    asyncio.run(register_session_from_access_token(tok, provider=provider, app_engine=app_engine))
+    barrier = threading.Barrier(2)
+
+    def _run_la(_: int) -> str:
+        barrier.wait()
+        try:
+            asyncio.run(logout_all_sessions_from_access_token(tok, provider=provider, app_engine=app_engine))
+            return "ok"
+        except SessionRevokedError:
+            return "revoked"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = sorted(pool.map(_run_la, range(2)))
+    assert outcomes == ["ok", "revoked"]
+
+    with Session(migrator) as s:
+        cutoff_after = s.execute(
+            text("SELECT session_revoked_after FROM public.users WHERE id = :uid").bindparams(uid=uid)
         ).scalar_one()
-        assert conn_id_1 == conn_id_2
-        assert current_uid is None
+
+    # 2. Revocation occurring while logout-all waits for user-row lock -> fails closed, cutoff unchanged.
+    tok2, _ = _mint(provider, subject=sub, email=em, session_created_at=now + timedelta(seconds=1))
+    asyncio.run(register_session_from_access_token(tok2, provider=provider, app_engine=app_engine))
+    lock_conn = migrator.connect()
+    tx = lock_conn.begin()
+    try:
+        lock_conn.execute(text("SELECT id FROM public.users WHERE id = :uid FOR UPDATE").bindparams(uid=uid))
+        lock_conn.execute(
+            text(
+                "UPDATE public.auth_sessions SET status = 'revoked', revoked_at = pg_catalog.clock_timestamp() "
+                "WHERE user_id = :uid AND status = 'active'"
+            ).bindparams(uid=uid)
+        )
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(
+                lambda: asyncio.run(
+                    logout_all_sessions_from_access_token(tok2, provider=provider, app_engine=app_engine)
+                )
+            )
+            time.sleep(0.1)
+            tx.commit()
+            with pytest.raises(SessionRevokedError):
+                fut.result()
+    finally:
+        lock_conn.close()
+
+    with Session(migrator) as s:
+        cutoff_unchanged = s.execute(
+            text("SELECT session_revoked_after FROM public.users WHERE id = :uid").bindparams(uid=uid)
+        ).scalar_one()
+    assert cutoff_unchanged == cutoff_after
+
+    # 3. Timestamp mismatch & expired initiating session rejected by logout-all.
+    tok3, sid3 = _mint(provider, subject=sub, email=em, session_created_at=now + timedelta(seconds=2))
+    asyncio.run(register_session_from_access_token(tok3, provider=provider, app_engine=app_engine))
+    tok3_bad_ts, _ = _mint(provider, subject=sub, email=em, session_id=sid3, session_created_at=now + timedelta(seconds=3))
+    with pytest.raises(SessionConflictError):
+        asyncio.run(logout_all_sessions_from_access_token(tok3_bad_ts, provider=provider, app_engine=app_engine))
+
+    old = now - timedelta(days=8)
+    exp_sid = str(uuid.uuid4())
+    with Session(migrator) as s:
+        s.execute(
+            text(
+                "INSERT INTO public.auth_sessions "
+                "(user_id, auth_provider, provider_session_id, status, authenticated_at, expires_at) "
+                "VALUES (:uid, 'local_test', :sid, 'active', :a, :e)"
+            ).bindparams(uid=uid, sid=exp_sid, a=old, e=old + timedelta(days=7))
+        )
+        s.commit()
+    tok_exp, _ = _mint(provider, subject=sub, email=em, session_id=exp_sid, session_created_at=old)
+    with pytest.raises(SessionExpiredError):
+        asyncio.run(logout_all_sessions_from_access_token(tok_exp, provider=provider, app_engine=app_engine))
