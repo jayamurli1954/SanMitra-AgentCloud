@@ -21,6 +21,13 @@ SELECT format(
 )
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_auth_sync')\gexec
 
+-- Dedicated least-privilege operator role for commercial entitlement provisioning (ED-01).
+SELECT format(
+    'CREATE ROLE agentcloud_entitlement_ops LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L',
+    :'entitlement_ops_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_entitlement_ops')\gexec
+
 -- Dedicated NOLOGIN least-privilege owner for SECURITY DEFINER functions (SR-04).
 SELECT 'CREATE ROLE agentcloud_security_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agentcloud_security_definer')\gexec
@@ -37,6 +44,7 @@ BEGIN
              'agentcloud_migrator',
              'agentcloud_app',
              'agentcloud_auth_sync',
+             'agentcloud_entitlement_ops',
              'agentcloud_security_definer'
          )
     LOOP
@@ -84,5 +92,5 @@ $$;
 REVOKE ALL ON DATABASE agentcloud_dev FROM PUBLIC;
 REVOKE ALL ON DATABASE agentcloud_test FROM PUBLIC;
 
-GRANT CONNECT ON DATABASE agentcloud_dev TO agentcloud_migrator, agentcloud_app, agentcloud_auth_sync;
-GRANT CONNECT ON DATABASE agentcloud_test TO agentcloud_migrator, agentcloud_app, agentcloud_auth_sync;
+GRANT CONNECT ON DATABASE agentcloud_dev TO agentcloud_migrator, agentcloud_app, agentcloud_auth_sync, agentcloud_entitlement_ops;
+GRANT CONNECT ON DATABASE agentcloud_test TO agentcloud_migrator, agentcloud_app, agentcloud_auth_sync, agentcloud_entitlement_ops;

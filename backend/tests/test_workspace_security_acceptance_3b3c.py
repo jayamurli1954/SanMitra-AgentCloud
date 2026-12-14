@@ -834,10 +834,11 @@ def test_wrd03_exact_migration_security_catalogue_restoration(pg_env) -> None:
         restored_0006 = _capture_security_catalogue(migrator)
         assert restored_0006 == baseline_0006
 
-        # Re-upgrade to 0007 and verify EXACT equality with first upgrade.
+        # Re-upgrade to current head (20261214_0008+) after verifying exact 0006->0007 equality.
         command.upgrade(cfg, "20261214_0007")
         reupgraded_0007 = _capture_security_catalogue(migrator)
         assert reupgraded_0007 == upgraded_0007
+        command.upgrade(cfg, "head")
     finally:
         if prev_db_url is not None:
             os.environ["DATABASE_URL"] = prev_db_url

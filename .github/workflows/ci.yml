@@ -47,7 +47,7 @@ jobs:
           PGPASSWORD: ci_postgres_admin_pw
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
-          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v migrator_password=ci_migrator_pw -v app_password=ci_app_pw -v auth_sync_password=ci_auth_sync_pw -f backend/scripts/init_postgres_roles.sql
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v migrator_password=ci_migrator_pw -v app_password=ci_app_pw -v auth_sync_password=ci_auth_sync_pw -v entitlement_ops_password=ci_entitlement_ops_pw -f backend/scripts/init_postgres_roles.sql
       - name: Run Alembic migrations and PostgreSQL RLS integration tests
         working-directory: backend
         env:
@@ -56,6 +56,7 @@ jobs:
           POSTGRES_TEST_MIGRATOR_URL: postgresql+psycopg://agentcloud_migrator:ci_migrator_pw@127.0.0.1:5432/agentcloud_test
           POSTGRES_TEST_APP_URL: postgresql+psycopg://agentcloud_app:ci_app_pw@127.0.0.1:5432/agentcloud_test
           POSTGRES_TEST_AUTH_SYNC_URL: postgresql+psycopg://agentcloud_auth_sync:ci_auth_sync_pw@127.0.0.1:5432/agentcloud_test
+          POSTGRES_TEST_ENTITLEMENT_OPS_URL: postgresql+psycopg://agentcloud_entitlement_ops:ci_entitlement_ops_pw@127.0.0.1:5432/agentcloud_test
         run: |
           python -m alembic upgrade head
           python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py tests/test_auth_sessions_rls.py tests/test_auth_e2e_audit_rls.py tests/test_auth_security_acceptance_3b2f.py -v -rs
