@@ -52,3 +52,19 @@ Both enforce `Cache-Control: private, no-store`, `Pragma: no-cache`, `X-Content-
 | `DI-F03` | Separated `as_of_date`, `evaluation_date`, `utc_current_date` (always populated), `historical_staleness_days`, and `current_staleness_days` in `backend/app/cfo/engine.py`. Future `evaluation_date` overrides (`> utc_current_date`) are rejected (`422`). |
 | `DI-F04` | Rewrote `plain_text` rendering in `backend/app/cfo/brief.py` independently (no Markdown stripping or backslash escapes). Added `financial_year_start`, `current_staleness_days`, historical override banner, customer/supplier concentration summary (Top-1/3/5 + largest party), and full versioned lineage in both Markdown and plain text. |
 | `DI-F05` | Added `test_di_f03_f04_f05_boundaries_shuffled_order_plain_text_and_future_eval_rejected` and `test_di_f01_f02_f05_admin_analyst_cross_tenant_sub_and_revocation_paths` covering `admin`/`analyst`/`viewer`/`owner`, cross-tenant `upload_id` substitution (`404`), revoked membership, suspended user, archived workspace, unrounded concentration boundary (`49.996%` → `medium`), staleness boundaries (`7`/`8`/`30`/`31`), shuffled order invariance, negative FYTD surplus, and plain-text escaping. |
+
+
+---
+
+## 5. Residual Phase 3F Acceptance Gates (`DI-P01`–`DI-P03`)
+
+Per independent review disposition, **`DI-P01`–`DI-P03`** are mandatory acceptance gates (no real customer financial data may be processed until applicable gates close):
+
+- **`DI-P01` (Final authorization hardening — Phase 3F):**
+  - Unify final post-calculation authorization into a single PostgreSQL snapshot covering active session, verified identity, workspace membership, workspace status, catalogue, and entitlement.
+  - Make server-derived `session_ref` mandatory for externally reachable financial report services.
+  - Add deterministic real-PG16 authorization-change tests during retrieval/calculation; document linearization point and unavoidable network-delivery boundary.
+- **`DI-P02` (Supplementary financial acceptance — Phase 3F):**
+  - Complete remaining extreme-value `Decimal`, large cash-coverage/FYTD ratio, below/equal/above risk-threshold, unknown due-date threshold, multi-company/version, accepted-empty-dataset, inconsistent-snapshot-refusal, and JSON/Markdown/plain-text parity traceability tests (referencing existing tests where adequate).
+- **`DI-P03` (Customer-facing financial safety — Phase 3E/3F):**
+  - Render all workbook-derived values as untrusted text (no arbitrary HTML); preserve exact `Decimal` strings; prevent sensitive financial caching/cross-workspace leakage; clear financial state on logout, workspace switch, and revocation; clearly separate historical evaluation from current staleness; verify viewer restrictions; block financial values from third-party analytics/telemetry.
