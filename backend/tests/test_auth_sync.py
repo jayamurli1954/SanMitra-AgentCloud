@@ -538,7 +538,7 @@ def test_sync_database_transaction_failure_fails_safely(monkeypatch: pytest.Monk
         assert auth_error_to_http_exception(cfg_exc.value).status_code == 500
 
         # When role verification succeeds, DBAPIError during upsert returns safe IdentitySyncError.
-        monkeypatch.setattr("app.auth.sync.verify_auth_sync_role", lambda _eng: None)
+        monkeypatch.setattr("app.auth.sync._verify_auth_sync_role_on_session", lambda _sess: None)
         with pytest.raises(IdentitySyncError) as exc_info:
             upsert_verified_identity(
                 dummy_engine,
@@ -550,6 +550,46 @@ def test_sync_database_transaction_failure_fails_safely(monkeypatch: pytest.Monk
         assert http_exc.detail == "Authentication service error."
     finally:
         dummy_engine.dispose()
+
+
+def test_public_auth_exports_exclude_low_level_sync_helpers_fc_c02() -> None:
+    import app.auth as auth_pkg
+
+    assert "upsert_verified_identity" not in auth_pkg.__all__
+    assert "fetch_synced_identity" not in auth_pkg.__all__
+    assert "select_upsert_identity_user" not in auth_pkg.__all__
+    assert "sync_identity_from_access_token" in auth_pkg.__all__
+    assert "sync_pending_registration_state" in auth_pkg.__all__
+
+
+@_PG_INTEGRATION_SKIP
+def test_role_check_and_upsert_share_same_connection_fc_c01(pg_sync_engines) -> None:
+    from sqlalchemy import event
+
+    _, _, auth_sync_engine = pg_sync_engines
+    observed: list[tuple[int, str]] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        stmt = " ".join(statement.split())
+        if "pg_roles" in stmt or "upsert_identity_user" in stmt:
+            observed.append((id(conn.connection.dbapi_connection), stmt))
+
+    event.listen(auth_sync_engine, "before_cursor_execute", _capture)
+    try:
+        provider = LocalTestAuthProvider(environment="test")
+        subject = str(uuid.uuid4())
+        email = _unique_email("same-conn")
+        token = provider.mint_test_token(subject=subject, email=email, email_confirmed=True)
+        claims = asyncio.run(provider.verify_access_token(token))
+        user_state = asyncio.run(provider.fetch_verified_user_state(token))
+        upsert_verified_identity(auth_sync_engine, user_state=user_state, claims=claims)
+    finally:
+        event.remove(auth_sync_engine, "before_cursor_execute", _capture)
+
+    assert len(observed) == 2
+    assert "pg_roles" in observed[0][1]
+    assert "upsert_identity_user" in observed[1][1]
+    assert observed[0][0] == observed[1][0], "role verification and upsert must share the same DB connection"
 
 
 @_PG_INTEGRATION_SKIP

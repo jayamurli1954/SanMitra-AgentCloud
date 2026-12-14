@@ -75,10 +75,10 @@ def create_auth_sync_engine(auth_sync_database_url: str, *, environment: str) ->
     return create_database_engine(auth_sync_database_url, environment=environment)
 
 
-def verify_auth_sync_role(auth_sync_engine: Engine) -> None:
+def _verify_auth_sync_role_on_session(session: Session) -> None:
     """
-    Fail-closed verification that `auth_sync_engine` operates strictly as the
-    restricted `agentcloud_auth_sync` role (IC-04).
+    Execute fail-closed role and privilege verification on the caller's active
+    SQLAlchemy Session / connection / transaction (FC-C01).
 
     Rejects:
     - wrong `current_user` or `session_user`
@@ -86,32 +86,29 @@ def verify_auth_sync_role(auth_sync_engine: Engine) -> None:
     - any direct SELECT/INSERT/UPDATE/DELETE privilege on `public.users`
     - missing EXECUTE privilege on `public.upsert_identity_user(...)`
     """
-    with Session(auth_sync_engine) as session:
-        try:
-            row = session.execute(
-                text(
-                    """
-                    SELECT
-                        current_user,
-                        session_user,
-                        r.rolsuper,
-                        r.rolbypassrls,
-                        pg_catalog.has_table_privilege(current_user, 'public.users', 'SELECT'),
-                        pg_catalog.has_table_privilege(current_user, 'public.users', 'INSERT'),
-                        pg_catalog.has_table_privilege(current_user, 'public.users', 'UPDATE'),
-                        pg_catalog.has_table_privilege(current_user, 'public.users', 'DELETE'),
-                        pg_catalog.has_function_privilege(
-                            current_user, :fn_sig, 'EXECUTE'
-                        )
-                    FROM pg_catalog.pg_roles AS r
-                    WHERE r.rolname = current_user
-                    """
-                ).bindparams(fn_sig=_UPSERT_SIGNATURE)
-            ).one_or_none()
-            session.rollback()
-        except DBAPIError as exc:
-            session.rollback()
-            raise AuthConfigurationError("Unable to verify auth_sync database role.") from exc
+    try:
+        row = session.execute(
+            text(
+                """
+                SELECT
+                    current_user,
+                    session_user,
+                    r.rolsuper,
+                    r.rolbypassrls,
+                    pg_catalog.has_table_privilege(current_user, 'public.users', 'SELECT'),
+                    pg_catalog.has_table_privilege(current_user, 'public.users', 'INSERT'),
+                    pg_catalog.has_table_privilege(current_user, 'public.users', 'UPDATE'),
+                    pg_catalog.has_table_privilege(current_user, 'public.users', 'DELETE'),
+                    pg_catalog.has_function_privilege(
+                        current_user, :fn_sig, 'EXECUTE'
+                    )
+                FROM pg_catalog.pg_roles AS r
+                WHERE r.rolname = current_user
+                """
+            ).bindparams(fn_sig=_UPSERT_SIGNATURE)
+        ).one_or_none()
+    except DBAPIError as exc:
+        raise AuthConfigurationError("Unable to verify auth_sync database role.") from exc
 
     if row is None:
         raise AuthConfigurationError("Unable to verify auth_sync database role.")
@@ -142,6 +139,15 @@ def verify_auth_sync_role(auth_sync_engine: Engine) -> None:
         raise AuthConfigurationError(
             "auth_sync role lacks EXECUTE privilege on public.upsert_identity_user."
         )
+
+
+def verify_auth_sync_role(auth_sync_engine: Engine) -> None:
+    """Preflight helper verifying `auth_sync_engine` connects strictly as `agentcloud_auth_sync`."""
+    with Session(auth_sync_engine) as session:
+        try:
+            _verify_auth_sync_role_on_session(session)
+        finally:
+            session.rollback()
 
 
 def _is_email_unique_violation(exc: IntegrityError) -> bool:
@@ -187,7 +193,11 @@ def upsert_verified_identity(
     - Callers MUST first obtain `claims` and `user_state` from AuthProvider cryptographic
       verification; manual construction is NOT cryptographic verification.
     - `claims` is mandatory and MUST match `user_state` on (provider, subject).
-    - `auth_sync_engine` is verified to run strictly as restricted `agentcloud_auth_sync` (IC-04).
+    - `claims` and `user_state` type checks are runtime contracts only — NOT cryptographic
+      verification. External callers MUST use `sync_identity_from_access_token()` or
+      `sync_pending_registration_state()` (FC-C02).
+    - Effective role & privilege verification runs on the **exact same Session, connection,
+      and transaction** used for `public.upsert_identity_user(...)` (FC-C01).
     - Email verification is derived strictly from `email_confirmed` AND `email_confirmed_at`.
     - Email collisions fail closed with IdentityConflictError (409, ADR-015).
     - Suspended/deleted statuses are preserved by the DB function (SR-07).
@@ -203,10 +213,9 @@ def upsert_verified_identity(
     if not provider or not subject or not email:
         raise IdentitySyncError("Verified user state is missing required identity attributes.")
 
-    verify_auth_sync_role(auth_sync_engine)
-
     with Session(auth_sync_engine) as session:
         try:
+            _verify_auth_sync_role_on_session(session)
             user_id = session.execute(
                 select_upsert_identity_user(
                     provider=provider,
@@ -217,6 +226,9 @@ def upsert_verified_identity(
                 )
             ).scalar_one()
             session.commit()
+        except AuthConfigurationError:
+            session.rollback()
+            raise
         except IntegrityError as exc:
             session.rollback()
             if _is_email_unique_violation(exc):

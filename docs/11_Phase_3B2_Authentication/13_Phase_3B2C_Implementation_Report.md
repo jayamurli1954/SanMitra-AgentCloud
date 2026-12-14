@@ -38,16 +38,17 @@
 
 - **Local Backend Suite (`backend/.venv` + PostgreSQL 16 `agentcloud_test`):**
   - Command: `python -m pytest tests -rs -q`
-  - Result: **`69 passed, 0 failed, 0 skipped, 0 warnings`** (`16.06s`)
-  - Breakdown: 11 foundation + 15 PostgreSQL RLS + 21 Phase 3B.2B auth + **22 Phase 3B.2C auth sync** (including `IC-01`–`IC-04` security tests).
+  - Result: **`71 passed, 0 failed, 0 skipped, 0 warnings`** (`10.70s`)
+  - Breakdown: 11 foundation + 15 PostgreSQL RLS + 21 Phase 3B.2B auth + **24 Phase 3B.2C auth sync** (including `IC-01`–`IC-04` and `FC-C01`–`FC-C02`).
 - **Phase 2 Synthetic PoC Regression:**
   - Command: `python -m pytest validation/phase2 -q`
-  - Result: **`21 passed, 0 failed`** (`1.95s`)
+  - Result: **`21 passed, 0 failed`** (`1.91s`)
+- **Total Passing Tests:** **`92 passed, 0 failed, 0 skipped`**.
 - **Dependency Integrity & Audits:**
   - `python -m pip check`: `No broken requirements found.`
   - `pip_audit` (runtime lock, dev lock, installed `.venv`): **`No known vulnerabilities found`** (0 findings across all 3).
   - `backend/requirements.lock` and `backend/requirements-dev.lock` untouched.
-- **Linux CI:** Re-running on pushed `IC-01`–`IC-07` correction commit (prior `bad245a` passed `49202218408`).
+- **Linux CI:** Re-running on pushed `FC-C01`–`FC-C03` commit (prior `2391df5` passed `49203577893`: `python-syntax` 6s, `postgres-rls-integration` 56s).
 
 ---
 

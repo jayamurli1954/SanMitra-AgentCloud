@@ -22,10 +22,8 @@ from app.auth.sync import (
     auth_error_to_http_exception,
     create_auth_sync_engine,
     ensure_active_verified_identity,
-    fetch_synced_identity,
     sync_identity_from_access_token,
     sync_pending_registration_state,
-    upsert_verified_identity,
     verify_auth_sync_role,
 )
 
@@ -48,12 +46,10 @@ __all__ = [
     "auth_error_to_http_exception",
     "create_auth_sync_engine",
     "ensure_active_verified_identity",
-    "fetch_synced_identity",
     "get_auth_provider",
     "get_bearer_token",
     "get_verified_claims",
     "sync_identity_from_access_token",
     "sync_pending_registration_state",
-    "upsert_verified_identity",
     "verify_auth_sync_role",
 ]

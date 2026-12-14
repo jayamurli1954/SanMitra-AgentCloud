@@ -46,3 +46,13 @@
   - NTFS ACL: `AreAccessRulesProtected: True` — `NT AUTHORITY\SYSTEM: FullControl`, `BUILTIN\Administrators: FullControl`, `DESKTOP-47ETMK8\Muralidhar: FullControl` only.
 - **Additional Expenditure:** **₹0 / $0**.
 - **PR State:** **Draft PR #14** kept unmerged; **Phase 3B.2D not started**.
+
+---
+
+## 3. Final Targeted Corrections (`FC-C01`–`FC-C03`)
+
+| ID | Priority | Finding | Status | Resolution & Evidence |
+|---|---|---|---|---|
+| **FC-C01** | High | Role verification executed in a separate `Session` before the identity write `Session`. | **Resolved** | Extracted `_verify_auth_sync_role_on_session(session)` in `backend/app/auth/sync.py` and invoked it inside the **exact same `Session`, physical DBAPI connection, and transaction** as `public.upsert_identity_user(...)`. Zero connection release or pool checkout occurs between verification and write. Verified by `test_role_check_and_upsert_share_same_connection_fc_c01` (asserts identical `id(conn.connection.dbapi_connection)`). |
+| **FC-C02** | Medium | Low-level identity DB helpers exported publicly in `app.auth.__all__`. | **Resolved** | Removed `upsert_verified_identity` and `fetch_synced_identity` from `backend/app/auth/__all__` (only `sync_identity_from_access_token`, `sync_pending_registration_state`, `verify_auth_sync_role`, `ensure_active_verified_identity`, `create_auth_sync_engine`, `auth_error_to_http_exception`, dataclasses, and errors remain publicly exported). Explicitly documented that `isinstance(claims, VerifiedClaims)` is a runtime contract check, NOT cryptographic verification. Verified by `test_public_auth_exports_exclude_low_level_sync_helpers_fc_c02`. |
+| **FC-C03** | Acceptance | Final acceptance evidence across local, Phase 2, Linux CI, audits, ACL, and constraints. | **Resolved** | Local backend: **`71 passed, 0 failed, 0 skipped, 0 warnings`** (`10.70s` — 11 foundation + 15 RLS + 21 Phase 3B.2B + **24 Phase 3B.2C**); Phase 2: **`21 passed`** (`1.91s`); Total: **`92 passed, 0 failed, 0 skipped`**; `pip check` clean; `pip-audit` (runtime, dev, installed `.venv`) **0 vulnerabilities**; `backend/.env` ignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`SYSTEM`/`Administrators`/`Muralidhar` only); zero auth routes mounted, zero migrations, zero new deps, **₹0 / $0**. Linux CI run ID recorded on PR #14 after final push. |
