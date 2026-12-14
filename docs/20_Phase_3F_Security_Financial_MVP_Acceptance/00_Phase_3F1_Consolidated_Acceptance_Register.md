@@ -35,3 +35,12 @@
 | **IS-05** | Phase 3B.0 | Safe telemetry, structured logging & zero financial/PII payload leakage | Local redaction tests pass | Confirm production monitoring/telemetry configuration in Phase 3F.4 | Pilot & Launch | Yes (Infra/Founder) |
 | **SR-07** | Phase 3B.2C | **Business-route security acceptance** across financial ingestion, CFO intelligence, Business Brief, and all workspace-scoped endpoints (not just identity sync) | Individual route tests exist | Consolidate cross-route authz/identity/isolation acceptance evidence in Phase 3F.2A & verify with live Supabase in 3F.4 | Pilot & Launch | Yes (Live Supabase in 3F.4) |
 | **OPS-01–OPS-07** | Phase 3F.4 | Live Supabase Auth, SMTP/email verification, secrets mgmt, data residency, retention & deletion policy, backup/restore, monitoring, deployment/rollback, incident response | Not provisioned (₹0 spend rule) | Plan & obtain Founder approval before any paid account/hosting | Pilot & Launch | **Yes (Founder + Spend)** |
+
+## Phase 3F.2 Conditional Closure Residual Gates (`SF-P01`–`SF-P04`)
+
+| Gate | Cross-Ref | Remaining Requirement | Blocks |
+|---|---|---|---|
+| **SF-P01** | `SF-F01`, `SF-F02`, `SF-F03`, `FI-P02` | Independently migrated original `0008` baseline (clean DB, not post-downgrade), exact financial & audit record preservation on refused downgrade, full affected catalogue comparison, and note that PostgreSQL JSONB can normalize numeric scientific notation before function execution. | Final MVP / Pilot |
+| **SF-P02** | `PI-R01`, `PI-R02`, `WR-D01`, `FI-P02` | Exact entitlement grant/revoke audit counts, observed DB lock contention, deterministic concurrent membership revocation, entitlement revocation, workspace archival, user suspension, session & entitlement expiry during processing (both orders). | Pilot & Launch |
+| **SF-P03** | `DI-P01` | Independent Business Brief mid-calculation session revocation test (current test revokes during Intelligence compute; Brief starts already revoked). | Pilot & Launch |
+| **SF-P04** | `SF-F07`, `FI-P03`, `C-06` | Broader representative financial validation pack (service, manufacturing/distribution, AR-heavy, AP-heavy, zero-balance, multi-company/snapshot, reconciliation mismatch, duplicate invoices, unsupported advances/credit notes, concentration thresholds, 7/14/30d horizons, extreme values). | Live Customer Pilot |

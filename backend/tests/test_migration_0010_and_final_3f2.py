@@ -198,6 +198,44 @@ def test_0010_authorized_direct_persistence_nan_prec_and_boundaries(monkeypatch:
                 s.rollback()
 
         assert _counts() == before
+
+        # Verify invalid monetary inputs across ALL 10 summary fields + ALL 3 item fields.
+        summary_money_fields = [
+            "cash_and_bank", "income_fytd", "expense_fytd", "gst_payable",
+            "ar_control_total", "ap_control_total", "ar_detail_total", "ap_detail_total",
+            "ar_due_date_unknown_total", "ap_due_date_unknown_total",
+        ]
+        item_money_fields = ["pending_amount", "original_amount", "paid_amount"]
+        for f_idx, field in enumerate(summary_money_fields):
+            for v_idx, bad_val in enumerate(["NaN", "1.234", True]):
+                bad_sum = {**base_summary, field: bad_val}
+                with Session(app) as s:
+                    set_transaction_tenant_context(s, user_id=user_id, workspace_id=ws_id)
+                    with pytest.raises(DBAPIError) as exc:
+                        s.execute(
+                            text(
+                                "SELECT * FROM public.record_financial_upload(:w, :s, :sha, 'f.xlsx', '1.0.0', '1.0.0', 'accepted', CAST(:sum AS jsonb), CAST(:it AS jsonb), '[]'::jsonb)"
+                            ),
+                            {"w": ws_id, "s": sess_id, "sha": f"1{f_idx:02d}{v_idx:061d}", "sum": json.dumps(bad_sum), "it": json.dumps(base_items)},
+                        )
+                    assert getattr(exc.value.orig, "sqlstate", None) == "22023", f"summary.{field}={bad_val}"
+                    s.rollback()
+        for f_idx, field in enumerate(item_money_fields):
+            for v_idx, bad_val in enumerate(["NaN", "1.234", [1]]):
+                bad_it = [{**base_items[0], field: bad_val}]
+                with Session(app) as s:
+                    set_transaction_tenant_context(s, user_id=user_id, workspace_id=ws_id)
+                    with pytest.raises(DBAPIError) as exc:
+                        s.execute(
+                            text(
+                                "SELECT * FROM public.record_financial_upload(:w, :s, :sha, 'i.xlsx', '1.0.0', '1.0.0', 'accepted', CAST(:sum AS jsonb), CAST(:it AS jsonb), '[]'::jsonb)"
+                            ),
+                            {"w": ws_id, "s": sess_id, "sha": f"2{f_idx:02d}{v_idx:061d}", "sum": json.dumps(base_summary), "it": json.dumps(bad_it)},
+                        )
+                    assert getattr(exc.value.orig, "sqlstate", None) == "22023", f"item.{field}={bad_val}"
+                    s.rollback()
+
+        assert _counts() == before
     finally:
         _cleanup_workspace_and_user(mig, ws_id, user_id)
         client.__exit__(None, None, None)
