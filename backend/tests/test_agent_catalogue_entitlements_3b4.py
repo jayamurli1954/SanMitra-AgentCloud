@@ -367,7 +367,7 @@ def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) ->
 
         # Duplicate active/trial grant rejected (23505 ENTITLEMENT_ALREADY_ACTIVE).
         with pytest.raises(DBAPIError, match="ENTITLEMENT_ALREADY_ACTIVE"):
-            cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="active", operator="op:founder")
+            cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="active", operator="op:founder", indefinite=True)
 
         # Verify authentic platform_admin audit row incl. db_session_user (ED-F01).
         with Session(migrator) as s:
