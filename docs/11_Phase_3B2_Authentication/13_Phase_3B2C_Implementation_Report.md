@@ -2,8 +2,8 @@
 
 **Status:** Draft PR Open for Independent Review (Do Not Merge / Do Not Start Phase 3B.2D Yet)  
 **Branch:** `phase3b2/identity-lifecycle`  
-**Baseline `main`:** `657536474628e7c921f73925e468d3a792da1cc4` (Phase 3B.2B formally closed via PR #11 and PR #12)  
-**Initial Implementation SHA:** `bad245a` (PR #14 Linux CI run `49202218408` passed 2/2)  
+**Baseline `main`:** `9ae48d4bd3f73a8190bab12d4bf5146c5ce48097` (PR #13 merged `2026-12-14T03:09:06Z` on top of Phase 3B.2B closure `657536474628e7c921f73925e468d3a792da1cc4`)  
+**Prior Reviewed SHA:** `c1f954ccb19d01d9992f4adbb6acfe2ea19783e3` (see `14_Phase_3B2C_Independent_Review_Response.md` for `IC-01`–`IC-07` closure)  
 **Date:** 14 December 2026  
 **Additional Expenditure:** **₹0 / $0**
 
@@ -38,16 +38,16 @@
 
 - **Local Backend Suite (`backend/.venv` + PostgreSQL 16 `agentcloud_test`):**
   - Command: `python -m pytest tests -rs -q`
-  - Result: **`66 passed, 0 failed, 0 skipped, 0 warnings`** (`12.09s`)
-  - Breakdown: 11 foundation + 15 PostgreSQL RLS + 21 Phase 3B.2B auth + **19 Phase 3B.2C auth sync** (including concurrent same-identity idempotency and concurrent email-collision race tests).
+  - Result: **`69 passed, 0 failed, 0 skipped, 0 warnings`** (`16.06s`)
+  - Breakdown: 11 foundation + 15 PostgreSQL RLS + 21 Phase 3B.2B auth + **22 Phase 3B.2C auth sync** (including `IC-01`–`IC-04` security tests).
 - **Phase 2 Synthetic PoC Regression:**
   - Command: `python -m pytest validation/phase2 -q`
-  - Result: **`21 passed, 0 failed`** (`3.52s`)
-- **Dependency Integrity:**
+  - Result: **`21 passed, 0 failed`** (`1.95s`)
+- **Dependency Integrity & Audits:**
   - `python -m pip check`: `No broken requirements found.`
-  - `backend/requirements.lock` and `backend/requirements-dev.lock` untouched (same 0-vulnerability locks verified in Phase 3B.2B).
-- **Linux CI (initial PR #14 commit `bad245a`):**
-  - [Run 49202218408](https://github.com/jayamurli1954/SanMitra-AgentCloud/actions/runs/49202218408): `python-syntax` **Passed** (`5s`), `postgres-rls-integration` **Passed** (`1m1s`). *(New CI run will execute on push of the expanded test suite + report.)*
+  - `pip_audit` (runtime lock, dev lock, installed `.venv`): **`No known vulnerabilities found`** (0 findings across all 3).
+  - `backend/requirements.lock` and `backend/requirements-dev.lock` untouched.
+- **Linux CI:** Re-running on pushed `IC-01`–`IC-07` correction commit (prior `bad245a` passed `49202218408`).
 
 ---
 

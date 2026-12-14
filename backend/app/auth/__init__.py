@@ -17,13 +17,16 @@ from app.auth.sync import (
     EmailNotVerifiedError,
     IdentityConflictError,
     IdentitySyncError,
+    RegistrationSyncResult,
     SyncedIdentity,
     auth_error_to_http_exception,
     create_auth_sync_engine,
     ensure_active_verified_identity,
     fetch_synced_identity,
     sync_identity_from_access_token,
+    sync_pending_registration_state,
     upsert_verified_identity,
+    verify_auth_sync_role,
 )
 
 __all__ = [
@@ -37,6 +40,7 @@ __all__ = [
     "IdentitySyncError",
     "InvalidTokenError",
     "LocalTestAuthProvider",
+    "RegistrationSyncResult",
     "SupabaseAuthProvider",
     "SyncedIdentity",
     "VerifiedClaims",
@@ -49,5 +53,7 @@ __all__ = [
     "get_bearer_token",
     "get_verified_claims",
     "sync_identity_from_access_token",
+    "sync_pending_registration_state",
     "upsert_verified_identity",
+    "verify_auth_sync_role",
 ]

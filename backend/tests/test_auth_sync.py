@@ -24,6 +24,7 @@ from app.auth.sync import (
     EmailNotVerifiedError,
     IdentityConflictError,
     IdentitySyncError,
+    RegistrationSyncResult,
     SyncedIdentity,
     _is_authoritatively_verified,
     _is_email_unique_violation,
@@ -32,7 +33,9 @@ from app.auth.sync import (
     ensure_active_verified_identity,
     fetch_synced_identity,
     sync_identity_from_access_token,
+    sync_pending_registration_state,
     upsert_verified_identity,
+    verify_auth_sync_role,
 )
 from app.core.config import get_settings
 from app.main import app
@@ -209,13 +212,56 @@ def test_upsert_verified_identity_rejects_missing_attributes() -> None:
     dummy_engine = create_engine("sqlite:///:memory:")
     try:
         with pytest.raises(IdentitySyncError):
-            upsert_verified_identity(dummy_engine, user_state=_sample_user_state(email="   "))
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(),
+                user_state=_sample_user_state(email="   "),
+            )
         with pytest.raises(IdentitySyncError):
-            upsert_verified_identity(dummy_engine, user_state=_sample_user_state(subject=""))
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(subject=""),
+                user_state=_sample_user_state(subject=""),
+            )
         with pytest.raises(IdentitySyncError):
-            upsert_verified_identity(dummy_engine, user_state=_sample_user_state(provider=""))
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(provider=""),
+                user_state=_sample_user_state(provider=""),
+            )
     finally:
         dummy_engine.dispose()
+
+
+def test_upsert_verified_identity_requires_verified_claims_ic01() -> None:
+    dummy_engine = create_engine("sqlite:///:memory:")
+    try:
+        with pytest.raises(TypeError):
+            upsert_verified_identity(  # type: ignore[call-arg]
+                dummy_engine,
+                user_state=_sample_user_state(),
+            )
+        with pytest.raises(InvalidTokenError):
+            upsert_verified_identity(
+                dummy_engine,
+                claims=None,  # type: ignore[arg-type]
+                user_state=_sample_user_state(),
+            )
+        with pytest.raises(InvalidTokenError):
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(),
+                user_state=None,  # type: ignore[arg-type]
+            )
+    finally:
+        dummy_engine.dispose()
+
+
+def test_sync_identity_has_no_require_active_bypass_ic02() -> None:
+    import inspect
+
+    sig = inspect.signature(sync_identity_from_access_token)
+    assert "require_active" not in sig.parameters
 
 
 def test_create_auth_sync_engine_rejects_sqlite_in_production() -> None:
@@ -327,19 +373,18 @@ def test_sync_unverified_identity_fails_closed(pg_sync_engines) -> None:
                 provider=provider,
                 auth_sync_engine=auth_sync_engine,
                 app_engine=app_engine,
-                require_active=True,
             )
         )
 
     pending = asyncio.run(
-        sync_identity_from_access_token(
+        sync_pending_registration_state(
             token,
             provider=provider,
             auth_sync_engine=auth_sync_engine,
             app_engine=app_engine,
-            require_active=False,
         )
     )
+    assert isinstance(pending, RegistrationSyncResult)
     assert pending.status == "pending_verification"
     assert pending.email_verified is False
 
@@ -422,6 +467,17 @@ def test_sync_preserves_disabled_status_and_blocks_access(
         )
     assert auth_error_to_http_exception(exc_info.value).status_code == 403
 
+    # Pending registration helper must ALSO reject suspended/deleted accounts (IC-02 / SR-07).
+    with pytest.raises(AccountDisabledError):
+        asyncio.run(
+            sync_pending_registration_state(
+                token,
+                provider=provider,
+                auth_sync_engine=auth_sync_engine,
+                app_engine=app_engine,
+            )
+        )
+
     reloaded = fetch_synced_identity(app_engine, user_id=user.user_id)
     assert reloaded.status == disabled_status
 
@@ -467,17 +523,47 @@ def test_sync_provider_failure_propagates_safely() -> None:
         dummy_engine.dispose()
 
 
-def test_sync_database_transaction_failure_fails_safely() -> None:
-    # SQLite lacks public.upsert_identity_user(), deterministically triggering a DBAPIError.
+def test_sync_database_transaction_failure_fails_safely(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.exc import OperationalError
+
     dummy_engine = create_engine("sqlite:///:memory:")
     try:
+        # Unverifiable role fails closed with AuthConfigurationError (IC-04).
+        with pytest.raises(AuthConfigurationError) as cfg_exc:
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(),
+                user_state=_sample_user_state(),
+            )
+        assert auth_error_to_http_exception(cfg_exc.value).status_code == 500
+
+        # When role verification succeeds, DBAPIError during upsert returns safe IdentitySyncError.
+        monkeypatch.setattr("app.auth.sync.verify_auth_sync_role", lambda _eng: None)
         with pytest.raises(IdentitySyncError) as exc_info:
-            upsert_verified_identity(dummy_engine, user_state=_sample_user_state())
+            upsert_verified_identity(
+                dummy_engine,
+                claims=_sample_claims(),
+                user_state=_sample_user_state(),
+            )
         http_exc = auth_error_to_http_exception(exc_info.value)
         assert http_exc.status_code == 500
         assert http_exc.detail == "Authentication service error."
     finally:
         dummy_engine.dispose()
+
+
+@_PG_INTEGRATION_SKIP
+def test_verify_auth_sync_role_rejects_wrong_or_privileged_roles_ic04(pg_sync_engines) -> None:
+    migrator, app_engine, auth_sync_engine = pg_sync_engines
+    # Correct restricted role passes.
+    verify_auth_sync_role(auth_sync_engine)
+
+    # Privileged migrator and runtime app roles MUST fail closed.
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_sync_role(migrator)
+
+    with pytest.raises(AuthConfigurationError):
+        verify_auth_sync_role(app_engine)
 
 
 @_PG_INTEGRATION_SKIP
