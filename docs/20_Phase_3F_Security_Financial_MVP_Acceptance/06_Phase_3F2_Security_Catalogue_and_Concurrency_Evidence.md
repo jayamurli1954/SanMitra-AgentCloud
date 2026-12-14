@@ -1,26 +1,29 @@
-# Phase 3F.2 — Security Catalogue and Concurrency Evidence
+# Phase 3F.2 — Security Catalogue and Concurrency Evidence (Revised)
 
-## 1. Unified Final Authorization Snapshot (`DI-P01`)
-`backend/app/cfo/service.py` now enforces:
-- Mandatory non-empty 3-tuple `session_ref: tuple[str, str, str]` (removed optional `None` bypass).
-- Single PostgreSQL statement for post-calculation authorization:
-  ```sql
-  SELECT s.session_id,
-         public.is_active_entitled_cfo_reader(:wid) AS entitled
-    FROM public.resolve_active_session(:p, :s, :sid) AS s
-  ```
-- Fails closed with `401` on inactive/revoked session and `403`/`404` on revoked entitlement/workspace.
+## 1. Critical `DI-P01` Security Fix (`backend/app/cfo/service.py`)
+`resolve_active_session()` returns session metadata **including revoked sessions** so callers can inspect state. During `SF-F04`, `test_sf_f04_di_p01_real_revocation_and_wr_d01_races` caught that `_revalidate_delivery_authz()` checked only `if row is None`.
 
-## 2. Full PostgreSQL Security Catalogue Equality (`FI-P02`, `PI-R02`)
-`test_fi_p02_pi_r02_exact_catalogue_roundtrip_and_direct_db_invariants` compares across `20261214_0009 → 20261214_0008 → 20261214_0009`:
-- Tables, ownership, `relrowsecurity`, `relforcerowsecurity`
-- All `pg_policies` definitions
-- Table & grantee privileges (`information_schema.role_table_grants`)
-- Function ownership, `prosecdef`, `proconfig`, and `EXECUTE` privileges for `agentcloud_app`, `agentcloud_auth_sync`, `agentcloud_entitlement_ops`, and `public`
-- Triggers (`information_schema.triggers`)
+**Fix applied:** Single PostgreSQL statement now returns and **explicitly enforces**:
+- `row is not None`
+- `row["user_id"] == user_id`
+- `row["session_status"] == "active"`
+- `row["user_status"] == "active"`
+- `bool(row["email_verified"]) is True`
+- `row["expires_at"] > row["db_now"]`
+- `row["session_revoked_after"] is None or row["authenticated_at"] > row["session_revoked_after"]`
+- `bool(row["entitled"]) is True`
 
-Exact equality asserted (`restored_0009 == baseline_0009`).
+## 2. Full Security Catalogue (`SF-F02`)
+`_capture_full_security_catalogue()` explicitly captures: roles, role memberships, schema ACLs, table ownership & RLS/FORCE RLS, table ACLs, **column ACLs**, **`PUBLIC` (`grantee = 0`)** via `aclexplode()`, policies, function ownership/`prosecdef`/`proconfig`/ACLs, effective `EXECUTE`, triggers, constraints, and default ACLs.
 
-## 3. Direct Database Invariant & Trust Boundary (`FI-P02`, `WR-B03`)
-- Direct `record_financial_upload()` call with mismatched totals rejected with `DBAPIError` and rolled back.
-- **Preserved `WR-B03` limitation:** Custom PostgreSQL GUC-based tenant identity (`set_transaction_tenant_context`) is **not** tamper-proof against a compromised trusted application DB credential or arbitrary SQL execution. It protects against accidental cross-tenant queries and untrusted HTTP input.
+Verified unconditionally by:
+- `test_sf_f01a_refused_downgrade_with_accepted_upload_leaves_state_unchanged` (`SQLSTATE 2BP01`, revision stays `20261214_0009`, rows & catalogue unchanged)
+- `test_sf_f01b_independent_0008_baseline_roundtrip` (`0008 → 0009 → 0008 → 0009` exact equality)
+
+## 3. Known Database Finding (`FI-P02-NAN`)
+Under a valid authorized context (`test_sf_f03_authorized_direct_db_financial_invariants`), 5 invalid financial payloads were rejected by DB invariants without auth/entitlement errors (`wrong_ar_total`, `wrong_ar_count`, `wrong_currency`, `blocking_issue_on_accepted`, `wrong_unk_count`).
+
+**Open finding:** PostgreSQL treats `'NaN'::numeric >= 0` as `TRUE`, so a direct DB call with `"cash_and_bank": "NaN"` bypassed `CHECK (cash_and_bank >= 0)`. The Python parser already rejects `NaN`/`Infinity` at the API layer; closing this DB-level gap requires an **approved forward migration** (merged `20261214_0009` was intentionally NOT altered).
+
+## 4. Trust Boundary (`WR-B03`)
+Custom PostgreSQL GUC identity (`set_transaction_tenant_context`) is **not** tamper-proof against a compromised trusted application DB credential or arbitrary SQL execution.

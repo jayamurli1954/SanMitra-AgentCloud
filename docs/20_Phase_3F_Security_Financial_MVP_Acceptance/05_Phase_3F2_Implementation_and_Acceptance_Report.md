@@ -1,33 +1,25 @@
-# Phase 3F.2 — Implementation and Acceptance Report
+# Phase 3F.2 — Implementation and Acceptance Report (Revised — `SF-F01`–`SF-F10`)
 
 **Branch:** `phase3f/security-financial-mvp-acceptance`  
+**Draft PR:** `#31` (open, draft, **unmerged**)  
 **Database Revision:** `20261214_0009` (`9` `FORCE RLS` tables, `0` new migrations)  
 **New Dependencies:** `0` Python, `0` npm  
-**Additional Expenditure:** **₹0 / $0**  
-**Status:** Submitted as draft PR #31 (**unmerged**). Phase 3F.3 has **not** commenced.
+**Additional Expenditure:** **₹0 / $0**
 
-## 1. Gate-by-Gate Disposition Matrix
+## 1. Independent Review Correction Matrix (`SF-F01`–`SF-F10`)
 
-| Gate | Requirement Summary | Implementation | Test Evidence | Status | Remaining Limitation / Blocks |
-|---|---|---|---|---|---|
-| **DI-P01** | Mandatory `session_ref`, unified single-statement final authz snapshot | `backend/app/cfo/service.py` | `test_di_p01_mandatory_session_ref_rejected_when_invalid`, existing `3D` tests | **Closed (backend)** | None for synthetic MVP |
-| **FI-P01** | Hard parser deadline, isolated subprocess, bounded concurrency & cleanup | `backend/app/ingestion/isolated_parser.py` wired into `service.py` | `test_fi_p01_isolated_subprocess_normal_and_hard_timeout` (`HTTP 408`), `test_fi_p01_bounded_concurrency_overload_rejection` (`HTTP 503`) | **Closed (backend)** | Pre- vs post-commit client disconnect documented in `07` |
-| **FI-P02 & PI-R02** | Full PG security catalogue equality (`0008↔0009`), refused downgrade, direct DB invariants | `backend/tests/test_phase_3f2_acceptance.py` | `test_fi_p02_pi_r02_exact_catalogue_roundtrip_and_direct_db_invariants` + `3C`/`3B.3C` suites | **Closed** | Trusted parser/runtime credential boundary documented |
-| **DI-P02** | Max Decimal, exact boundaries, zero denominators, future-dated snapshots | `backend/tests/test_phase_3f2_acceptance.py` | `test_di_p02_fi_p03_independent_financial_validation_pack` | **Closed** | — |
-| **FI-P03 / C-06** | Independent synthetic validation pack; real-data check before live customer pilot | `08_Phase_3F2_Financial_Validation_and_Traceability_Report.md` | Hand-calculated fixture suite passing | **Synthetic closed; Pilot open** | Live customer financial pack required **before any pilot with real data** |
-| **FE-P01** | `60s` periodic authz revalidation (`FD-3F-04`), `visibilitychange`, no overlap, 2-failure conceal | `frontend/src/App.tsx` | `tsc --noEmit`, `vite build`, `9/9` Node tests | **Closed (code/unit)** | Browser revocation & offline timing sweep in Phase 3F.3 (`FE-P03`) |
-| **FE-P02** | Exhaustive nested financial validators, outer vs nested lineage equality, `upload_id` match | `frontend/src/lib/validators.ts`, `apiClient.ts` | `FE-P02` Node test in `frontend.test.mjs` | **Closed** | — |
-| **RI-MVP-01** | Zero unsupported legal/tax inference on aged >1y / >3y creditors | Verified across JSON, Markdown & plain text | `test_ri_mvp_01_no_unsupported_legal_or_tax_inference_on_aged_creditors` | **Closed** | Post-MVP *Delmos Aviation* / Regulatory Engine stays docs-only |
-| **WR-B03** | Explicit custom-GUC trust boundary documented | Reconciled in `00` register & `06` evidence | Existing HTTP override tests | **Documented / Preserved** | Not tamper-proof against compromised app DB credential |
-| **ED-F01** | `session_user` already logged in 3B.4; human attribution before multi-operator use | Reconciled in `00` register | `3B.4` operator tests (live in Linux CI) | **Single-operator pilot ok** | Multi-operator requires individual credentials |
-| **FE-P03 / DI-P03 / WR-D02 / IS-03–05 / SR-07 / OPS** | Full browser matrix, ASGI disconnect, live Supabase/SMTP/hosting/retention | Planned for Phase 3F.3 & 3F.4 | Deferred | **Open** | Blocks pilot / commercial launch as mapped in `00` |
+| Finding | Correction Applied | Exact Test Evidence | Status | Remaining Limitation |
+|---|---|---|---|---|
+| **SF-F01 — Unconditional migration tests** | Split conditional test into 2 independent, non-branching tests (refused downgrade `2BP01` + independent `0008` baseline roundtrip). Each cleans up only its own synthetic UUID rows. | `test_sf_f01a_refused_downgrade_with_accepted_upload_leaves_state_unchanged`, `test_sf_f01b_independent_0008_baseline_roundtrip` | **Verified and closed** | — |
+| **SF-F02 — Full PG security catalogue** | Expanded `_capture_full_security_catalogue()` to include roles, role memberships, schema ACLs, table ACLs, **column ACLs**, explicit **`PUBLIC` (`grantee = 0`)** via `aclexplode()`, policies, `prosecdef`/`proconfig`, effective `EXECUTE`, triggers, constraints & default ACLs. | `test_sf_f01b_independent_0008_baseline_roundtrip` | **Verified and closed** | — |
+| **SF-F03 — Authorized direct DB invariants** | Created real verified/entitled context, proved valid direct `record_financial_upload()` **succeeds**, then tested 5 invalid payloads asserting specific invariant rejections & unchanged table counts. **Real gap discovered:** PG accepts `'NaN'::numeric` under `CHECK (>= 0)`. | `test_sf_f03_authorized_direct_db_financial_invariants` | **Partially verified** | **`FI-P02-NAN` open:** requires future approved forward migration to reject `NaN`/`Infinity` in DB (app parser already blocks; merged `0009` untouched) |
+| **SF-F04 — Real revocation & deterministic races** | **Critical bug caught & fixed:** `backend/app/cfo/service.py` previously checked only `row is None` on `resolve_active_session()`. Now enforces `user_id`, `session_status == 'active'`, `user_status == 'active'`, `email_verified`, `expires_at > db_now`, and `authenticated_at > session_revoked_after` in 1 SQL statement! Added real entitlement/workspace/session revocation tests + `PI-R01` two-connection grant/revoke test (live in Linux CI). | `test_sf_f04_di_p01_real_revocation_and_wr_d01_races`, `test_sf_f04_pi_r01_deterministic_entitlement_grant_revoke_both_orders` | **Verified and closed (CI)** | Reverse-order `grant→revoke` & user-suspension barrier expansion tracked under `WR-D01` |
+| **SF-F05 — Parser isolation & recovery** | Verified idempotent `_cleanup_process()` returns confirmed stopped boolean, asserts `multiprocessing.active_children() == []`, tests successful recovery parse immediately after `HTTP 408`, and documents per-process semaphore limit. | `test_sf_f05_parser_timeout_recovery_and_no_orphans`, `test_sf_f05_bounded_concurrency_overload_rejection` | **Verified and closed (per-process)** | Per-worker `BoundedSemaphore(2)` is NOT deployment-wide across multiple replicas/workers |
+| **SF-F06 — Honest ASGI disconnect semantics** | Removed unsupported pre-commit cancellation claim from `07`. Added real `asyncio.CancelledError` streaming test (`_read_streamed_body`). | `test_sf_f06_asgi_disconnect_during_upload_stream` | **Partially verified (`WR-D02` open)** | Live-socket mid-parse/mid-DB disconnect remains open; committed DB tx cannot be reversed by client disconnect |
+| **SF-F07 — Full-pipeline financial pack** | Added end-to-end pipeline test (workbook → isolated parser → DB → CFO Intelligence → Business Brief JSON/MD/TXT) plus unsupported credit note (`HTTP 422`) rejection. | `test_sf_f07_full_pipeline_synthetic_financial_validation` | **Synthetic verified; `FI-P03`/`C-06` open** | Real-data validation required **before any pilot with live customer financial data** |
+| **SF-F08 — Frontend authz & validation** | Documented realistic max revocation detection interval (`60s` interval + request timeout + 2-failure policy + browser background-tab throttling). `FE-P02` nested validators verified via Node tests. | `frontend/tests/frontend.test.mjs` (`9/9`) | **`FE-P02` verified; `FE-P01` browser pending** | Browser revocation/offline verification deferred to Phase 3F.3 (`FE-P03`) |
+| **SF-F09 — `RI-MVP-01` positive + negative** | Expanded test to positively assert exact aging, reconciliation/management actions, missing-evidence disclosure, and missing GST (`None` → `"Not provided"`) vs reported GST payable, plus zero prohibited legal/tax phrases. | `test_sf_f09_ri_mvp_01_positive_and_negative_advisory_checks` | **Partially verified (backend)** | React UI & export check pending Phase 3F.3 (`FE-P03`) |
+| **SF-F10 — Evidence accuracy & cleanup** | Removed inflated docstring claims, distinguished Windows local vs Linux CI, recorded earlier `run_e2e_api.py` residue cleanup (`agentcloud_test` only), adopted honest 5-tier status labels. | This package (`05`–`08`) | **Verified and closed** | — |
 
-## 2. Fresh Verification Counts
-- Local backend (`agentcloud_test`): **`145 passed, 3 skipped, 1 warning`** (3 operator tests execute live in Linux CI)
-- Phase 2 synthetic PoC regression: **`21 passed in 2.16s`**
-- Frontend `tsc --noEmit` & `npm run build`: **Passed** (`built in 247ms`)
-- Frontend `node --test tests/frontend.test.mjs`: **`9 passed, 0 failed`**
-- `npm audit --audit-level=moderate`: **`0 vulnerabilities`**
-- `pip check`: **`No broken requirements found.`**
-- `pip-audit` (`requirements.lock`): **`No known vulnerabilities found`**
-- Linux CI: see draft PR #31 check results (**all 3 jobs verified**).
+## 2. Historical Test Run Note
+An earlier local test run failed (`9 failed`) because a single synthetic accepted upload row from the Phase 3E browser acceptance server (`run_e2e_api.py`) remained in `agentcloud_test`, triggering migration `0009`'s `2BP01` downgrade guard. That test-only row was cleaned, and all new `SF-F01`–`SF-F07` fixtures now delete strictly their own UUID rows in `finally`.

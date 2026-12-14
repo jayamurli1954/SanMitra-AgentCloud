@@ -1,15 +1,13 @@
-# Phase 3F.2 — Workbook Resource Isolation Evidence (`FI-P01`)
+# Phase 3F.2 — Workbook Resource Isolation Evidence (Revised — `SF-F05`, `SF-F06`)
 
-## 1. Architecture (`backend/app/ingestion/isolated_parser.py`)
-- **Process isolation:** Spawns an isolated child process using `multiprocessing.get_context("spawn")` (cross-platform on Windows and Linux CI; zero shell execution).
-- **Hard wall-clock deadline:** Monitors `time.monotonic()` against `PARSE_TIMEOUT_SECONDS` (`10.0s` default); on expiry calls idempotent `_cleanup_process(proc)` (`terminate()` → `join(1.0)` → `kill()` → `join(1.0)` → `close()`) and raises `HTTP 408`.
-- **Bounded concurrency:** `threading.BoundedSemaphore(MAX_CONCURRENT_PARSES=2)` with `0.05s` acquire timeout; returns explicit `HTTP 503` when saturated (no unbounded child processes or memory queues).
-- **Zero raw workbook persistence / logging:** Only exception class names are sent over IPC on error; bytes are discarded immediately after parsing.
+## 1. Per-Process Subprocess Architecture (`backend/app/ingestion/isolated_parser.py`)
+- Uses `multiprocessing.get_context("spawn")` (Windows + Linux CI safe, zero shell execution).
+- Hard deadline monitors `time.monotonic()` after `proc.start()` against `PARSE_TIMEOUT_SECONDS` (`10.0s`).
+- Idempotent `_cleanup_process(proc)` returns `True` only when `not proc.is_alive()` after `terminate()` → `join(1.0)` → `kill()` → `join(1.0)`.
+- **Verified recovery (`test_sf_f05_parser_timeout_recovery_and_no_orphans`):** forced `HTTP 408` timeout terminates child, asserts `len(multiprocessing.active_children()) == 0`, and immediately succeeds on a subsequent valid parse (proving semaphore restoration).
+- **Per-worker concurrency limit (`BoundedSemaphore(2)`):** applies **per application worker process**, NOT deployment-wide across multiple Uvicorn workers or replicas. Operators scaling workers must multiply max concurrent parses accordingly (`N_workers × 2`).
 
-## 2. Disconnect Semantics (`WR-D02`)
-- **Disconnect before DB commit:** Browser `AbortController` or ASGI disconnect stops waiting; subprocess is terminated/reaped if still parsing and no upload row is committed.
-- **Disconnect after DB commit:** A committed PostgreSQL transaction is durable and **cannot** be reversed by client disconnect. Next snapshot list reflects the committed version safely.
-
-## 3. Verification Evidence
-- `test_fi_p01_isolated_subprocess_normal_and_hard_timeout`: valid workbook returns `accepted`; runaway parse (`_test_delay_seconds=5.0`, `timeout_seconds=0.35`) is hard-terminated with `HTTP 408` in `< 3.0s`, child reaped cleanly with idempotent `_cleanup_process()`.
-- `test_fi_p01_bounded_concurrency_overload_rejection`: launching `MAX_CONCURRENT_PARSES + 2` simultaneous slow parses immediately returns `HTTP 503` overload rejection without leaking processes.
+## 2. Honest Client Disconnect Semantics (`SF-F06`, `WR-D02` Partially Verified)
+- **Verified (`test_sf_f06_asgi_disconnect_during_upload_stream`):** `asyncio.CancelledError` during `_read_streamed_body()` aborts streaming cleanly without buffering or persisting an upload.
+- **NOT yet verified by automated test (`WR-D02` remains open):** live-socket client disconnect mid-subprocess-parse and mid-DB-transaction under a real ASGI server/proxy.
+- **Guaranteed invariant:** Once PostgreSQL commits a financial upload transaction, client disconnect **cannot** reverse that committed transaction.

@@ -48,8 +48,9 @@ def _subprocess_worker(
         result_queue.put(("error", type(exc).__name__))
 
 
-def _cleanup_process(proc: multiprocessing.process.BaseProcess) -> None:
-    """Guarantee idempotent child process termination and reaping with no orphaned processes."""
+def _cleanup_process(proc: multiprocessing.process.BaseProcess) -> bool:
+    """Terminate, kill if needed, reap, and close child process. Returns True if confirmed stopped."""
+    stopped = True
     try:
         if proc.is_alive():
             proc.terminate()
@@ -57,9 +58,17 @@ def _cleanup_process(proc: multiprocessing.process.BaseProcess) -> None:
         if proc.is_alive():
             proc.kill()
             proc.join(timeout=1.0)
+        stopped = not proc.is_alive()
+    except ValueError:
+        # Already closed / reaped.
+        return True
+    except OSError:
+        return False
+    try:
         proc.close()
     except (ValueError, OSError):
         pass
+    return stopped
 
 
 def parse_workbook_isolated(

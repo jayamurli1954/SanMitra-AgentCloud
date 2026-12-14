@@ -1,21 +1,19 @@
-# Phase 3F.2 — Financial Validation and Traceability Report (`DI-P02`, `FI-P03`, `C-06`, `RI-MVP-01`)
+# Phase 3F.2 — Financial Validation and Traceability Report (Revised — `SF-F07`, `SF-F09`)
 
-## 1. Independent Hand-Calculated Validation Pack (`test_di_p02_fi_p03_independent_financial_validation_pack`)
-All expected outputs were derived by hand, independent of the production engine:
+## 1. End-to-End Pipeline Validation (`test_sf_f07_full_pipeline_synthetic_financial_validation`)
+Validated through **Workbook → Isolated Subprocess Parser → Normalized PostgreSQL Snapshot → CFO Intelligence → Business Brief JSON / Markdown / Plain Text**:
+- **Trading workbook (`ar_control=2,50,000`, `ap_control=4,00,000`, `cash=3,00,000`):**
+  - `7d` obligations = `400000.00` (overdue `2,00,000` + due today `50,000` + next 7d `1,50,000`, zero double counting).
+  - Indicative `7d` funding gap = `100000.00`.
+  - Unknown due date AR = `100000.00` (excluded from confirmed overdue).
+  - Outer `brief.lineage == intel.lineage`; formatted `"4,00,000.00"` present in both Markdown and plain text.
+- **Unsupported credit note:** Rejected with `HTTP 422`, persisted with `report_eligible = False`.
 
-| Scenario | Key Input | Independently Expected Output | Result |
-|---|---|---|---|
-| **Zero outstanding balances** | Cash `₹1,00,000.00`, 0 AR, 0 AP | Coverage `None` (`N/A`), Top-1 concentration `None` | **Passed** |
-| **Exact aging boundaries** | `1d, 30d, 31d, 60d, 61d, 90d, 91d`, due today (`₹800`), unknown (`₹900`) | `1–30d: ₹300.00`, `31–60d: ₹700.00`, `61–90d: ₹1,100.00`, `91+d: ₹700.00`, overdue `₹2,800.00`, total `₹4,500.00` | **Passed** |
-| **Max Decimal & negative FYTD surplus** | Payable `₹99,99,99,99,99,99,999.99`, Income `₹5L`, Expense `₹7.5L`, Cash `₹1L` | Surplus `−₹2,50,000.00`, 7d Gap `₹99,99,99,99,98,99,999.99` | **Passed** |
-| **Future-dated snapshot** | `as_of_date = eval_date + 30d` | `is_future_dated_snapshot = True`, outer & nested Brief lineage equal | **Passed** |
-
-## 2. `RI-MVP-01` — Unsupported Legal & Tax Inference Prevention
-- **Fixture:** Synthetic trade payables totaling `₹50,00,000.00` including `₹15,00,000.00` aged `400d` (>1 year) and `₹20,00,000.00` aged `1200d` (>3 years), `gst_payable = None`.
-- **Verified across JSON + Markdown + plain-text Business Brief:**
-  - Exact aging preserved (`91_plus = ₹35,00,000.00`).
-  - Zero occurrences of prohibited claims: `delmos`, `section 41(1)`, `section 38`, `deemed income`, `taxable income`, `write-off the liability`, `extinguished liability`, `cessation of liability`, `post a journal entry`.
-  - Unverified *Delmos Aviation* reference remains strictly documentation-only in `docs/21_Post_MVP_Financial_Regulatory_Intelligence/`.
+## 2. `RI-MVP-01` Positive & Negative Safety Checks (`test_sf_f09_ri_mvp_01_positive_and_negative_advisory_checks`)
+- Aged payables (`400d` and `1200d` overdue, totaling `₹35,00,000.00` in `91_plus`):
+  - **Positively verified:** exact `5000000.00` total & `3500000.00` `91+` aging; management actions & unsupported-transaction disclosure present; missing GST (`None` → `"Not provided"`) distinguished from reported GST (`₹90,000.00`).
+  - **Negatively verified:** zero occurrences of `delmos`, `section 41(1)`, `section 38`, `deemed income`, `taxable income`, `write-off the liability`, `extinguished liability`, `cessation of liability`, `post a journal entry`.
+- React UI / export presentation remains open for Phase 3F.3 (`FE-P03`).
 
 ## 3. Pilot Boundary (`FI-P03` / `C-06`)
-Synthetic validation establishes deterministic engineering correctness. **Representative validation against founder-approved non-PII financial data remains mandatory BEFORE any pilot involving real customer financial data.**
+Synthetic validation does **not** establish production customer financial accuracy. **Representative financial validation with founder-approved non-PII data is mandatory before any pilot involving real customer financial data.**

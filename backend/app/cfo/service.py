@@ -175,13 +175,29 @@ def _revalidate_delivery_authz(
         text(
             """
             SELECT s.session_id,
+                   s.user_id,
+                   s.user_status,
+                   s.email_verified,
+                   s.session_status,
+                   s.expires_at,
+                   s.authenticated_at,
+                   s.session_revoked_after,
+                   now() AS db_now,
                    public.is_active_entitled_cfo_reader(:wid) AS entitled
               FROM public.resolve_active_session(:p, :s, :sid) AS s
             """
         ),
         {"p": prov, "s": subj, "sid": psid, "wid": workspace_id},
     ).mappings().first()
-    if row is None:
+    if (
+        row is None
+        or row["user_id"] != user_id
+        or row["session_status"] != "active"
+        or row["user_status"] != "active"
+        or not row["email_verified"]
+        or row["expires_at"] <= row["db_now"]
+        or (row["session_revoked_after"] is not None and row["authenticated_at"] <= row["session_revoked_after"])
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active session required.")
     if not row["entitled"]:
         check_workspace_agent_access(
