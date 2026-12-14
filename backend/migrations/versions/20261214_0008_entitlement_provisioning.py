@@ -156,6 +156,9 @@ def upgrade() -> None:
             END IF;
 
             -- Serialize concurrent provisioning/archival on the workspace row.
+            -- Bind transaction-local workspace id for workspaces_definer_update under FORCE RLS.
+            PERFORM pg_catalog.set_config('app.current_workspace_id', p_workspace_id::text, true);
+
             SELECT w.status INTO v_ws_status
               FROM public.workspaces AS w
              WHERE w.id = p_workspace_id
@@ -262,6 +265,9 @@ def upgrade() -> None:
             IF v_reason IS NOT NULL AND pg_catalog.char_length(v_reason) > 240 THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_REVOCATION_REASON';
             END IF;
+
+            -- Bind transaction-local workspace id for workspaces_definer_update under FORCE RLS.
+            PERFORM pg_catalog.set_config('app.current_workspace_id', p_workspace_id::text, true);
 
             SELECT w.status INTO v_ws_status
               FROM public.workspaces AS w
