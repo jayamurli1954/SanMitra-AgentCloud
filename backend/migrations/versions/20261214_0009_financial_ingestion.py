@@ -180,6 +180,56 @@ def upgrade() -> None:
     )
 
     # 4. Enable & FORCE RLS on all three tables.
+    # FI-R06: Narrow SECURITY DEFINER reader helper enforcing user + workspace + membership + active cfo_agent entitlement.
+    op.execute("GRANT CREATE ON SCHEMA public TO agentcloud_security_definer")
+    op.execute("GRANT SELECT ON public.agent_catalogue TO agentcloud_security_definer")
+    op.execute("GRANT SELECT ON public.agent_entitlements TO agentcloud_security_definer")
+    op.execute(
+        """
+        CREATE FUNCTION public.is_active_entitled_cfo_reader(p_workspace_id uuid)
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1
+                  FROM public.users AS u
+                  JOIN public.workspace_memberships AS m ON m.user_id = u.id
+                  JOIN public.workspaces AS w ON w.id = m.workspace_id
+                  JOIN public.agent_catalogue AS c ON c.agent_key = 'cfo_agent' AND c.status = 'active'
+                  JOIN public.agent_entitlements AS e ON e.workspace_id = w.id AND e.agent_id = c.id
+                 WHERE p_workspace_id IS NOT NULL
+                   AND p_workspace_id = NULLIF(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid
+                   AND u.id = NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid
+                   AND u.status = 'active'
+                   AND u.email_verified = true
+                   AND w.id = p_workspace_id
+                   AND w.status = 'active'
+                   AND m.workspace_id = p_workspace_id
+                   AND m.status = 'active'
+                   AND m.role IN ('owner', 'admin', 'analyst', 'viewer')
+                   AND e.status IN ('trial', 'active')
+                   AND e.valid_from <= pg_catalog.now()
+                   AND (e.valid_until IS NULL OR e.valid_until > pg_catalog.now())
+            );
+        $$;
+        """
+    )
+    op.execute(
+        "REVOKE ALL ON FUNCTION public.is_active_entitled_cfo_reader(uuid) "
+        "FROM PUBLIC, agentcloud_auth_sync"
+    )
+    op.execute(
+        "GRANT EXECUTE ON FUNCTION public.is_active_entitled_cfo_reader(uuid) "
+        "TO agentcloud_app"
+    )
+    op.execute(
+        "ALTER FUNCTION public.is_active_entitled_cfo_reader(uuid) "
+        "OWNER TO agentcloud_security_definer"
+    )
+
     for table_name in (
         "financial_uploads",
         "financial_snapshot_items",
@@ -197,7 +247,7 @@ def upgrade() -> None:
             FOR SELECT TO agentcloud_app
             USING (
                 workspace_id = NULLIF(pg_catalog.current_setting('app.current_workspace_id', true), '')::uuid
-                AND public.is_active_workspace_member(workspace_id)
+                AND public.is_active_entitled_cfo_reader(workspace_id)
             )
             """
         )
@@ -265,12 +315,12 @@ def upgrade() -> None:
     op.execute("GRANT SELECT ON public.agent_catalogue TO agentcloud_security_definer")
     op.execute("GRANT SELECT ON public.agent_entitlements TO agentcloud_security_definer")
 
-    # 7. Narrow SECURITY DEFINER function: public.record_financial_upload(...)
-    op.execute("GRANT CREATE ON SCHEMA public TO agentcloud_security_definer")
+    # 7. Narrow SECURITY DEFINER function: public.record_financial_upload(...) with FI-R05 & FI-R07.
     op.execute(
         """
         CREATE FUNCTION public.record_financial_upload(
             p_workspace_id uuid,
+            p_session_id uuid,
             p_content_sha256 text,
             p_sanitized_filename text,
             p_contract_version text,
@@ -293,6 +343,8 @@ def upgrade() -> None:
         AS $$
         DECLARE
             v_actor_id uuid := NULLIF(pg_catalog.current_setting('app.current_user_id', true), '')::uuid;
+            v_sess_status text;
+            v_sess_expires timestamptz;
             v_ws_status text;
             v_user_status text;
             v_user_verified boolean;
@@ -305,11 +357,28 @@ def upgrade() -> None:
             v_report_eligible boolean;
             v_ar_recon text;
             v_ap_recon text;
+            v_ar_ctrl numeric(18, 2);
+            v_ap_ctrl numeric(18, 2);
+            v_items_len integer := 0;
+            v_issues_len integer := 0;
+            v_error_count integer := 0;
+            v_calc_ar_cnt integer := 0;
+            v_calc_ap_cnt integer := 0;
+            v_calc_ar_tot numeric(18, 2) := 0;
+            v_calc_ap_tot numeric(18, 2) := 0;
+            v_calc_ar_unk_cnt integer := 0;
+            v_calc_ar_unk_tot numeric(18, 2) := 0;
+            v_calc_ap_unk_cnt integer := 0;
+            v_calc_ap_unk_tot numeric(18, 2) := 0;
+            v_dup_exists boolean := false;
             v_item jsonb;
             v_issue jsonb;
         BEGIN
             IF v_actor_id IS NULL THEN
                 RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'AUTH_CONTEXT_REQUIRED';
+            END IF;
+            IF p_session_id IS NULL THEN
+                RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'SESSION_CONTEXT_REQUIRED';
             END IF;
             IF p_workspace_id IS NULL THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_WORKSPACE_ID';
@@ -320,8 +389,32 @@ def upgrade() -> None:
             IF p_content_sha256 IS NULL OR p_content_sha256 !~ '^[0-9a-f]{64}$' THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_CONTENT_HASH';
             END IF;
+            IF p_summary IS NULL OR pg_catalog.jsonb_typeof(p_summary) <> 'object' THEN
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+            END IF;
+            IF p_items IS NOT NULL THEN
+                IF pg_catalog.jsonb_typeof(p_items) <> 'array' THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+                v_items_len := pg_catalog.jsonb_array_length(p_items);
+                IF v_items_len > 10000 THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+            END IF;
+            IF p_issues IS NOT NULL THEN
+                IF pg_catalog.jsonb_typeof(p_issues) <> 'array' THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+                v_issues_len := pg_catalog.jsonb_array_length(p_issues);
+                IF v_issues_len > 10000 THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+                SELECT count(*) INTO v_error_count
+                  FROM pg_catalog.jsonb_array_elements(p_issues) AS i
+                 WHERE i->>'severity' = 'error';
+            END IF;
 
-            -- Deterministic lock ordering: workspaces FOR UPDATE -> users FOR SHARE -> memberships FOR SHARE.
+            -- Deterministic lock ordering: workspaces FOR UPDATE -> users FOR SHARE -> auth_sessions FOR SHARE -> memberships FOR SHARE.
             PERFORM pg_catalog.set_config('app.current_workspace_id', p_workspace_id::text, true);
 
             SELECT w.status INTO v_ws_status
@@ -341,6 +434,16 @@ def upgrade() -> None:
              FOR SHARE;
             IF NOT FOUND OR v_user_status <> 'active' OR NOT COALESCE(v_user_verified, false) THEN
                 RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'ACCOUNT_NOT_ELIGIBLE';
+            END IF;
+
+            -- FI-R07: Fresh session revocation check at the persistence boundary.
+            SELECT s.status, s.expires_at INTO v_sess_status, v_sess_expires
+              FROM public.auth_sessions AS s
+             WHERE s.id = p_session_id
+               AND s.user_id = v_actor_id
+             FOR SHARE;
+            IF NOT FOUND OR v_sess_status <> 'active' OR v_sess_expires <= pg_catalog.now() THEN
+                RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'SESSION_REVOKED';
             END IF;
 
             SELECT m.role, m.status INTO v_role, v_mem_status
@@ -371,6 +474,82 @@ def upgrade() -> None:
                 RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'AGENT_NOT_ENTITLED';
             END IF;
 
+            -- FI-R05: Server-side financial invariant checks inside the trusted write boundary.
+            v_ar_recon := COALESCE(p_summary->>'ar_reconciliation_status', 'not_evaluated');
+            v_ap_recon := COALESCE(p_summary->>'ap_reconciliation_status', 'not_evaluated');
+            v_ar_ctrl := NULLIF(p_summary->>'ar_control_total', '')::numeric(18, 2);
+            v_ap_ctrl := NULLIF(p_summary->>'ap_control_total', '')::numeric(18, 2);
+
+            IF p_status = 'rejected' THEN
+                IF v_items_len > 0 THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+            ELSE
+                IF v_error_count > 0 THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+                IF NULLIF(p_summary->>'company_id', '') IS NULL
+                   OR NULLIF(p_summary->>'company_name', '') IS NULL
+                   OR NULLIF(p_summary->>'as_of_date', '') IS NULL
+                   OR COALESCE(p_summary->>'currency', '') <> 'INR'
+                   OR NULLIF(p_summary->>'cash_and_bank', '') IS NULL THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+
+                IF v_items_len > 0 THEN
+                    SELECT EXISTS (
+                        SELECT 1
+                          FROM pg_catalog.jsonb_array_elements(p_items) AS it
+                         GROUP BY it->>'side', pg_catalog.lower(pg_catalog.btrim(it->>'party')), pg_catalog.lower(pg_catalog.btrim(it->>'bill_no'))
+                        HAVING count(*) > 1
+                    ) INTO v_dup_exists;
+                    IF v_dup_exists THEN
+                        RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                    END IF;
+
+                    SELECT
+                        COALESCE(count(*) FILTER (WHERE it->>'side' = 'receivables'), 0),
+                        COALESCE(count(*) FILTER (WHERE it->>'side' = 'payables'), 0),
+                        COALESCE(sum((it->>'pending_amount')::numeric(18, 2)) FILTER (WHERE it->>'side' = 'receivables'), 0),
+                        COALESCE(sum((it->>'pending_amount')::numeric(18, 2)) FILTER (WHERE it->>'side' = 'payables'), 0),
+                        COALESCE(count(*) FILTER (WHERE it->>'side' = 'receivables' AND it->>'due_date_status' = 'unknown'), 0),
+                        COALESCE(sum((it->>'pending_amount')::numeric(18, 2)) FILTER (WHERE it->>'side' = 'receivables' AND it->>'due_date_status' = 'unknown'), 0),
+                        COALESCE(count(*) FILTER (WHERE it->>'side' = 'payables' AND it->>'due_date_status' = 'unknown'), 0),
+                        COALESCE(sum((it->>'pending_amount')::numeric(18, 2)) FILTER (WHERE it->>'side' = 'payables' AND it->>'due_date_status' = 'unknown'), 0)
+                      INTO
+                        v_calc_ar_cnt, v_calc_ap_cnt,
+                        v_calc_ar_tot, v_calc_ap_tot,
+                        v_calc_ar_unk_cnt, v_calc_ar_unk_tot,
+                        v_calc_ap_unk_cnt, v_calc_ap_unk_tot
+                      FROM pg_catalog.jsonb_array_elements(p_items) AS it;
+                END IF;
+
+                IF v_calc_ar_cnt <> COALESCE(NULLIF(p_summary->>'ar_item_count', '')::integer, 0)
+                   OR v_calc_ap_cnt <> COALESCE(NULLIF(p_summary->>'ap_item_count', '')::integer, 0)
+                   OR v_calc_ar_tot <> COALESCE(NULLIF(p_summary->>'ar_detail_total', '')::numeric(18, 2), 0)
+                   OR v_calc_ap_tot <> COALESCE(NULLIF(p_summary->>'ap_detail_total', '')::numeric(18, 2), 0)
+                   OR v_calc_ar_unk_cnt <> COALESCE(NULLIF(p_summary->>'ar_due_date_unknown_count', '')::integer, 0)
+                   OR v_calc_ar_unk_tot <> COALESCE(NULLIF(p_summary->>'ar_due_date_unknown_total', '')::numeric(18, 2), 0)
+                   OR v_calc_ap_unk_cnt <> COALESCE(NULLIF(p_summary->>'ap_due_date_unknown_count', '')::integer, 0)
+                   OR v_calc_ap_unk_tot <> COALESCE(NULLIF(p_summary->>'ap_due_date_unknown_total', '')::numeric(18, 2), 0) THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+
+                IF (v_ar_ctrl IS NULL AND v_ar_recon <> 'not_independently_reconciled')
+                   OR (v_ar_ctrl IS NOT NULL AND v_ar_ctrl = v_calc_ar_tot AND v_ar_recon <> 'reconciled')
+                   OR (v_ar_ctrl IS NOT NULL AND v_ar_ctrl <> v_calc_ar_tot AND v_ar_recon <> 'reconciliation_failed')
+                   OR (v_ap_ctrl IS NULL AND v_ap_recon <> 'not_independently_reconciled')
+                   OR (v_ap_ctrl IS NOT NULL AND v_ap_ctrl = v_calc_ap_tot AND v_ap_recon <> 'reconciled')
+                   OR (v_ap_ctrl IS NOT NULL AND v_ap_ctrl <> v_calc_ap_tot AND v_ap_recon <> 'reconciliation_failed') THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+
+                -- Accepted uploads cannot have reconciliation_failed.
+                IF v_ar_recon = 'reconciliation_failed' OR v_ap_recon = 'reconciliation_failed' THEN
+                    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_FINANCIAL_INVARIANT';
+                END IF;
+            END IF;
+
             -- CD-07: Idempotent accepted upload retry (protected by workspace lock + partial unique index).
             IF p_status = 'accepted' THEN
                 SELECT fu.id, fu.version_number, fu.status, fu.report_eligible
@@ -391,8 +570,6 @@ def upgrade() -> None:
               FROM public.financial_uploads AS fu
              WHERE fu.workspace_id = p_workspace_id;
 
-            v_ar_recon := COALESCE(p_summary->>'ar_reconciliation_status', 'not_evaluated');
-            v_ap_recon := COALESCE(p_summary->>'ap_reconciliation_status', 'not_evaluated');
             v_report_eligible := (
                 p_status = 'accepted'
                 AND v_ar_recon <> 'reconciliation_failed'
@@ -453,18 +630,18 @@ def upgrade() -> None:
                 NULLIF(p_summary->>'expense_fytd', '')::numeric(18, 2),
                 NULLIF(p_summary->>'gst_payable', '')::numeric(18, 2),
                 NULLIF(p_summary->>'gst_registration_type', ''),
-                NULLIF(p_summary->>'ar_control_total', '')::numeric(18, 2),
-                NULLIF(p_summary->>'ap_control_total', '')::numeric(18, 2),
-                COALESCE(NULLIF(p_summary->>'ar_detail_total', '')::numeric(18, 2), 0),
-                COALESCE(NULLIF(p_summary->>'ap_detail_total', '')::numeric(18, 2), 0),
+                v_ar_ctrl,
+                v_ap_ctrl,
+                v_calc_ar_tot,
+                v_calc_ap_tot,
                 v_ar_recon,
                 v_ap_recon,
-                COALESCE(NULLIF(p_summary->>'ar_item_count', '')::integer, 0),
-                COALESCE(NULLIF(p_summary->>'ap_item_count', '')::integer, 0),
-                COALESCE(NULLIF(p_summary->>'ar_due_date_unknown_count', '')::integer, 0),
-                COALESCE(NULLIF(p_summary->>'ar_due_date_unknown_total', '')::numeric(18, 2), 0),
-                COALESCE(NULLIF(p_summary->>'ap_due_date_unknown_count', '')::integer, 0),
-                COALESCE(NULLIF(p_summary->>'ap_due_date_unknown_total', '')::numeric(18, 2), 0),
+                v_calc_ar_cnt,
+                v_calc_ap_cnt,
+                v_calc_ar_unk_cnt,
+                v_calc_ar_unk_tot,
+                v_calc_ap_unk_cnt,
+                v_calc_ap_unk_tot,
                 COALESCE(p_summary->'summary_lineage', '{}'::jsonb),
                 false
             )
@@ -557,7 +734,7 @@ def upgrade() -> None:
                     'report_eligible', v_report_eligible,
                     'ar_reconciliation_status', v_ar_recon,
                     'ap_reconciliation_status', v_ap_recon,
-                    'issue_count', COALESCE(pg_catalog.jsonb_array_length(p_issues), 0)
+                    'issue_count', v_issues_len
                 )
             );
 
@@ -570,17 +747,17 @@ def upgrade() -> None:
     # IMPORTANT: GRANT EXECUTE BEFORE transferring ownership to agentcloud_security_definer.
     op.execute(
         "REVOKE ALL ON FUNCTION public.record_financial_upload("
-        "uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
+        "uuid, uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
         ") FROM PUBLIC, agentcloud_auth_sync"
     )
     op.execute(
         "GRANT EXECUTE ON FUNCTION public.record_financial_upload("
-        "uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
+        "uuid, uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
         ") TO agentcloud_app"
     )
     op.execute(
         "ALTER FUNCTION public.record_financial_upload("
-        "uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
+        "uuid, uuid, text, text, text, text, text, jsonb, jsonb, jsonb"
         ") OWNER TO agentcloud_security_definer"
     )
     op.execute("REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer")
@@ -603,7 +780,7 @@ def downgrade() -> None:
 
     op.execute(
         "DROP FUNCTION IF EXISTS public.record_financial_upload("
-        "uuid, text, text, text, text, text, jsonb, jsonb, jsonb)"
+        "uuid, uuid, text, text, text, text, text, jsonb, jsonb, jsonb)"
     )
 
     # Restore exact 20261214_0007 audit_events_user_insert policy.
@@ -639,3 +816,5 @@ def downgrade() -> None:
         "financial_uploads",
     ):
         op.execute(f"DROP TABLE IF EXISTS public.{table_name}")
+
+    op.execute("DROP FUNCTION IF EXISTS public.is_active_entitled_cfo_reader(uuid)")

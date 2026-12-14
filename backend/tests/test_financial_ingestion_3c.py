@@ -547,3 +547,263 @@ def test_migration_0009_force_rls_and_downgrade_guard() -> None:
         else:
             os.environ["DATABASE_URL"] = prev_db_url
         mig.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 3. Independent review corrections: FI-R01 .. FI-R10
+# ---------------------------------------------------------------------------
+
+def test_fi_r01_r02_r03_r04_r08_r09_strict_financial_validation() -> None:
+    # Indian & international grouping accepted, leading zeros preserved, default FY disclosed
+    ok_wb = _make_workbook_bytes(
+        summary_rows=[
+            ["Company ID", "00123"],
+            ["Company Name", "Grouping Test Pvt. Ltd."],
+            ["As of date", "2026-12-10"],
+            ["Currency", "INR"],
+            ["Cash and bank balance", "₹1,00,000.00"],
+            ["Receivables control total", "100,000.00"],
+        ],
+        ar_rows=[
+            ["Alpha", "INV-1", "2026-11-01", "2026-12-01", "1,00,000.00", "100,000.00", "0.00", "Sales Invoice"],
+        ],
+        ap_rows=[],
+    )
+    ok_res = parse_financial_workbook(ok_wb, filename="ok.xlsx")
+    assert ok_res.status == "accepted", ok_res.issues
+    assert ok_res.summary["company_id"] == "00123"
+    assert ok_res.summary["cash_and_bank"] == "100000.00"
+    assert ok_res.summary["ar_detail_total"] == "100000.00"
+    assert "DEFAULT_FY_START_APPLIED" in _issue_codes(ok_res)
+
+    # Malformed grouping, extreme exponent, NaN/Infinity, conflicting signs
+    for bad_amt, expected_codes in [
+        ("1,2,3.00", {"INVALID_AMOUNT"}),
+        ("1E1000", {"INVALID_AMOUNT", "AMOUNT_OUT_OF_RANGE"}),
+        ("NaN", {"INVALID_AMOUNT"}),
+        ("Infinity", {"INVALID_AMOUNT"}),
+        ("99999999999999999.99", {"AMOUNT_OUT_OF_RANGE"}),
+        ("-500 Cr", {"CONFLICTING_SIGN_NOTATION"}),
+        ("(500) Cr", {"CONFLICTING_SIGN_NOTATION"}),
+        ("-(500)", {"CONFLICTING_SIGN_NOTATION"}),
+    ]:
+        wb = _make_workbook_bytes(
+            ar_rows=[["Alpha", "B-1", "2026-11-01", "2026-12-01", bad_amt, None, None, "Invoice"]],
+            ap_rows=[],
+        )
+        res = parse_financial_workbook(wb, filename="bad.xlsx")
+        assert res.status == "rejected", f"Expected rejection for {bad_amt}"
+        assert _issue_codes(res) & expected_codes, f"{bad_amt}: {_issue_codes(res)}"
+
+    # FI-R03: Overlong company_id / company_name rejected (no silent truncation)
+    long_id_wb = _make_workbook_bytes(
+        summary_rows=[
+            ["Company ID", "X" * 81],
+            ["Company Name", "Valid Co"],
+            ["As of date", "2026-12-10"],
+            ["Currency", "INR"],
+            ["Cash and bank balance", "100.00"],
+        ],
+        ar_rows=[],
+        ap_rows=[],
+    )
+    assert "FIELD_LENGTH_EXCEEDED" in _issue_codes(parse_financial_workbook(long_id_wb, filename="l1.xlsx"))
+
+    long_name_wb = _make_workbook_bytes(
+        summary_rows=[
+            ["Company ID", "C1"],
+            ["Company Name", "N" * 161],
+            ["As of date", "2026-12-10"],
+            ["Currency", "INR"],
+            ["Cash and bank balance", "100.00"],
+        ],
+        ar_rows=[],
+        ap_rows=[],
+    )
+    assert "FIELD_LENGTH_EXCEEDED" in _issue_codes(parse_financial_workbook(long_name_wb, filename="l2.xlsx"))
+
+    # FI-R04: Allowlist rejects unknown non-blank transaction type
+    unk_txn = _make_workbook_bytes(
+        ar_rows=[["Alpha", "B-1", "2026-11-01", "2026-12-01", "500.00", "500.00", "0.00", "Barter Adjustment"]],
+        ap_rows=[],
+    )
+    assert "UNSUPPORTED_TRANSACTION_TYPE" in _issue_codes(parse_financial_workbook(unk_txn, filename="t.xlsx"))
+
+    # FI-R08: Row-level currency conflict rejected
+    row_curr_wb = _make_workbook_bytes(
+        headers=["Party", "Bill no", "Bill date", "Due date", "Pending amount", "Currency"],
+        ar_rows=[["Alpha", "B-1", "2026-11-01", "2026-12-01", "500.00", "USD"]],
+        ap_rows=[],
+    )
+    assert "UNSUPPORTED_CURRENCY" in _issue_codes(parse_financial_workbook(row_curr_wb, filename="c.xlsx"))
+
+    # FI-R09: Explicit cached-value formula XML (<f>1+1</f><v>2</v>) rejected
+    base = _make_workbook_bytes()
+    with zipfile.ZipFile(io.BytesIO(base), "r") as zin:
+        sheet1 = zin.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    # Inject a cached-value formula cell right before </sheetData>
+    cached_xml = sheet1.replace(
+        "</sheetData>",
+        '<row r="99"><c r="A99"><f>1+1</f><v>2</v></c></row></sheetData>',
+    ).encode("utf-8")
+    cached_wb = _repack_zip(base, mutate_member={"xl/worksheets/sheet1.xml": cached_xml})
+    assert "FORMULAS_NOT_ALLOWED" in _issue_codes(parse_financial_workbook(cached_wb, filename="cached.xlsx"))
+
+
+@requires_pg
+def test_fi_r05_r06_r07_r10_invariants_read_rls_concurrency_and_downgrade_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    mig = create_engine(MIGRATOR_URL)
+    app_eng = create_engine(APP_URL)
+    created_ws_ids: list[str] = []
+    created_user_ids: list[str] = []
+
+    try:
+        with _make_client_and_env(monkeypatch) as client:
+            provider: LocalTestAuthProvider = client.app.state.auth_provider
+            owner_id, owner_hdr = _create_user_and_session(client, provider, f"fiown-{uuid4().hex[:8]}@example.test")
+            created_user_ids.append(owner_id)
+
+            ws_r = client.post("/api/v1/workspaces", json={"name": "FI WS", "slug": f"fi-{uuid4().hex[:8]}"}, headers=owner_hdr)
+            assert ws_r.status_code == 201, ws_r.text
+            ws_id = ws_r.json()["id"]
+            created_ws_ids.append(ws_id)
+            _grant_cfo_entitlement(mig, ws_id)
+
+            with mig.connect() as conn:
+                sess_id = str(
+                    conn.execute(
+                        text("SELECT id FROM public.auth_sessions WHERE user_id = :u AND status = 'active' LIMIT 1"),
+                        {"u": owner_id},
+                    ).scalar()
+                )
+
+            # FI-R05: Direct SQL call with inconsistent summary total rejected (22023)
+            bad_summary = {
+                "company_id": "C1",
+                "company_name": "Bad Invariant Co",
+                "as_of_date": "2026-12-10",
+                "currency": "INR",
+                "cash_and_bank": "100.00",
+                "ar_control_total": "999.00",
+                "ar_detail_total": "999.00",  # claims 999, but items sum to 0!
+                "ap_detail_total": "0.00",
+                "ar_reconciliation_status": "reconciled",
+                "ap_reconciliation_status": "not_independently_reconciled",
+                "ar_item_count": 0,
+                "ap_item_count": 0,
+                "ar_due_date_unknown_count": 0,
+                "ar_due_date_unknown_total": "0.00",
+                "ap_due_date_unknown_count": 0,
+                "ap_due_date_unknown_total": "0.00",
+            }
+            with pytest.raises(DBAPIError) as exc_info:
+                with Session(app_eng) as s:
+                    s.execute(text("SELECT set_config('app.current_user_id', :u, true)"), {"u": owner_id})
+                    s.execute(
+                        text(
+                            "SELECT * FROM public.record_financial_upload("
+                            ":w, :sid, repeat('b', 64), 'bad.xlsx', '1.0.0', '1.0.0', 'accepted', "
+                            "CAST(:sum AS jsonb), CAST('[]' AS jsonb), CAST('[]' AS jsonb))"
+                        ),
+                        {"w": ws_id, "sid": sess_id, "sum": json.dumps(bad_summary)},
+                    )
+                    s.commit()
+            assert "INVALID_FINANCIAL_INVARIANT" in str(exc_info.value)
+
+            # FI-R10: Concurrent identical accepted uploads -> 1 persisted accepted row & 1 accepted audit
+            wb_bytes = _make_workbook_bytes()
+
+            def _do_upload() -> int:
+                r = client.post(
+                    f"/api/v1/workspaces/{ws_id}/financial-ingestion/uploads",
+                    content=wb_bytes,
+                    headers={**owner_hdr, "X-Filename": "conc.xlsx"},
+                )
+                return r.status_code
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                codes = list(pool.map(lambda _: _do_upload(), range(2)))
+            assert sorted(codes) in ([200, 201], [201, 201]) or set(codes) <= {200, 201}
+            with mig.connect() as conn:
+                up_cnt = conn.execute(
+                    text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w AND status = 'accepted'"),
+                    {"w": ws_id},
+                ).scalar()
+                aud_cnt = conn.execute(
+                    text(
+                        "SELECT count(*) FROM public.audit_events "
+                        "WHERE workspace_id = :w AND event_type = 'financial.upload.accepted'"
+                    ),
+                    {"w": ws_id},
+                ).scalar()
+                assert up_cnt == 1
+                assert aud_cnt == 1
+
+            # FI-R10: Downgrade refuses while accepted financial upload exists (2BP01)
+            cfg = Config()
+            cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+            prev_db_url = os.environ.get("DATABASE_URL")
+            os.environ["DATABASE_URL"] = MIGRATOR_URL
+            try:
+                with pytest.raises(DBAPIError) as dg_exc:
+                    command.downgrade(cfg, "20261214_0008")
+                assert "Cannot downgrade 20261214_0009 while accepted financial uploads exist" in str(dg_exc.value)
+            finally:
+                if prev_db_url is None:
+                    os.environ.pop("DATABASE_URL", None)
+                else:
+                    os.environ["DATABASE_URL"] = prev_db_url
+
+            # FI-R06: Direct SQL SELECT returns 0 rows after entitlement revocation
+            with Session(app_eng) as s:
+                s.execute(text("SELECT set_config('app.current_user_id', :u, true)"), {"u": owner_id})
+                s.execute(text("SELECT set_config('app.current_workspace_id', :w, true)"), {"w": ws_id})
+                assert s.execute(text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id}).scalar() == 1
+
+            with mig.begin() as conn:
+                conn.execute(text("UPDATE public.agent_entitlements SET status = 'revoked' WHERE workspace_id = :w"), {"w": ws_id})
+
+            with Session(app_eng) as s:
+                s.execute(text("SELECT set_config('app.current_user_id', :u, true)"), {"u": owner_id})
+                s.execute(text("SELECT set_config('app.current_workspace_id', :w, true)"), {"w": ws_id})
+                assert s.execute(text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id}).scalar() == 0
+
+            # Restore entitlement, revoke session, verify FI-R07 SESSION_REVOKED on direct call
+            with mig.begin() as conn:
+                conn.execute(text("UPDATE public.agent_entitlements SET status = 'trial' WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("UPDATE public.auth_sessions SET status = 'revoked', revoked_at = now() WHERE id = :sid"), {"sid": sess_id})
+
+            with pytest.raises(DBAPIError) as sess_exc:
+                with Session(app_eng) as s:
+                    s.execute(text("SELECT set_config('app.current_user_id', :u, true)"), {"u": owner_id})
+                    s.execute(
+                        text(
+                            "SELECT * FROM public.record_financial_upload("
+                            ":w, :sid, repeat('c', 64), 'rev.xlsx', '1.0.0', '1.0.0', 'rejected', "
+                            "CAST('{\"ar_reconciliation_status\":\"not_evaluated\",\"ap_reconciliation_status\":\"not_evaluated\"}' AS jsonb), "
+                            "CAST('[]' AS jsonb), CAST('[]' AS jsonb))"
+                        ),
+                        {"w": ws_id, "sid": sess_id},
+                    )
+                    s.commit()
+            assert "SESSION_REVOKED" in str(sess_exc.value)
+    finally:
+        with mig.begin() as conn:
+            for wid in created_ws_ids:
+                conn.execute(text("DELETE FROM public.financial_validation_issues WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.financial_snapshot_items WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.financial_uploads WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.agent_entitlements WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.audit_events WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.workspace_memberships WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.workspaces WHERE id = :w"), {"w": wid})
+            for uid in created_user_ids:
+                conn.execute(text("DELETE FROM public.audit_events WHERE actor_user_id = :u"), {"u": uid})
+                conn.execute(text("DELETE FROM public.auth_sessions WHERE user_id = :u"), {"u": uid})
+                conn.execute(text("DELETE FROM public.users WHERE id = :u"), {"u": uid})
+        mig.dispose()
+        app_eng.dispose()

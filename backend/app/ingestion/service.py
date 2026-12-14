@@ -29,8 +29,10 @@ def _map_pg_error(exc: DBAPIError) -> HTTPException:
     orig = getattr(exc, "orig", exc)
     sqlstate = getattr(orig, "sqlstate", None)
     raw = str(orig)
-    if "AUTH_CONTEXT_REQUIRED" in raw:
-        return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication context required.")
+    if "AUTH_CONTEXT_REQUIRED" in raw or "SESSION_CONTEXT_REQUIRED" in raw or "SESSION_REVOKED" in raw:
+        return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active authenticated session required.")
+    if "INVALID_FINANCIAL_INVARIANT" in raw:
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Financial payload failed consistency checks.")
     if "WORKSPACE_NOT_FOUND" in raw:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found.")
     if "WORKSPACE_NOT_ACTIVE" in raw:
@@ -118,6 +120,7 @@ def submit_financial_workbook(
     session: Session,
     *,
     user_id: UUID,
+    session_id: UUID,
     workspace_id: UUID,
     content: bytes,
     filename: str | None,
@@ -133,13 +136,14 @@ def submit_financial_workbook(
                 """
                 SELECT upload_id, version_number, status, report_eligible, is_duplicate
                   FROM public.record_financial_upload(
-                      :wid, :sha, :fname, :cver, :pver, :status,
+                      :wid, :sid, :sha, :fname, :cver, :pver, :status,
                       CAST(:summary AS jsonb), CAST(:items AS jsonb), CAST(:issues AS jsonb)
                   )
                 """
             ),
             {
                 "wid": workspace_id,
+                "sid": session_id,
                 "sha": sha256_hex,
                 "fname": safe_name,
                 "cver": CONTRACT_VERSION,
@@ -165,7 +169,7 @@ def submit_financial_workbook(
 
     summary = _row_to_summary(dict(upload_row), is_duplicate=is_dup, issues=issues)
     if parsed.status == "rejected":
-        return summary, status.HTTP_422_UNPROCESSABLE_ENTITY
+        return summary, status.HTTP_422_UNPROCESSABLE_CONTENT
     return summary, (status.HTTP_200_OK if is_dup else status.HTTP_201_CREATED)
 
 

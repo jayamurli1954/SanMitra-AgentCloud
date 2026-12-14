@@ -96,6 +96,7 @@ async def upload_workbook(
         return service.submit_financial_workbook(
             db,
             user_id=ctx.session.user_id,
+            session_id=ctx.session.session_id,
             workspace_id=workspace_id,
             content=raw_bytes,
             filename=filename,

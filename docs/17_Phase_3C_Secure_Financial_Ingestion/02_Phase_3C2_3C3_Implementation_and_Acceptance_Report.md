@@ -52,3 +52,25 @@
 ## 4. Phase 3D Handover Notes
 
 Phase 3D (CFO Intelligence & Business Brief) should consume only `status='accepted' AND report_eligible=true` rows from `public.financial_uploads` and `public.financial_snapshot_items`, keeping `due_date_status='unknown'` strictly excluded from confirmed overdue totals and aging buckets (`C-01`), disclosing `not_independently_reconciled` (`C-02`), fixing Business Brief character encoding (`C-05`), and using deterministic `Decimal` arithmetic only.
+
+
+---
+
+## 5. Independent Review Corrections (`FI-R01`–`FI-R10`)
+
+| Finding | Resolution |
+|---|---|
+| `FI-R01` | Validated finite values, exponent bounds (`abs(exp) <= 30`), and magnitude (`<= NUMERIC(18,2)`) **before** quantization; caught `InvalidOperation`/`OverflowError`/`ValueError`; enforced aggregate total range check. |
+| `FI-R02` | Replaced indiscriminate comma stripping with strict Indian (`1,00,000.00`) and international (`100,000.00`) digit-grouping regexes; checked trailing `Dr`/`Cr` before parentheses; rejected conflicting sign notations (`-500 Cr`, `(500) Cr`, `-(500)`); rejected raw monetary strings `> 100` chars before validation. |
+| `FI-R03` | Rejected overlong `company_id` (`> 80`) and `company_name` (`> 160`) instead of silently truncating; preserved leading zeros; validated `fy_start <= as_of_date`; disclosed default Indian FY start (`DEFAULT_FY_START_APPLIED` warning). |
+| `FI-R04` | Replaced blacklist-only check with explicit allowlist (`invoice`, `sales invoice`, `tax invoice`, `ordinary invoice`, `bill`, `purchase bill`, `vendor bill`, `supplier bill`, `ordinary bill`); blank permitted with contract note; unknown non-blank rejected (`UNSUPPORTED_TRANSACTION_TYPE`). |
+| `FI-R05` | Hardened `public.record_financial_upload(...)` (now 10-arg) to verify JSON types/bounds, zero blocking errors on `accepted`, empty `p_items` on `rejected`, case-insensitive duplicate keys, SQL-computed item counts/totals/unknown-due-date counts/totals matching `p_summary`, and reconciliation status agreement (`INVALID_FINANCIAL_INVARIANT`, `22023`). Preserves `WR-B03` DB credential boundary disclosure. |
+| `FI-R06` | Added `SECURITY DEFINER` `public.is_active_entitled_cfo_reader(uuid)` enforcing active/verified user + active workspace + active membership + active `cfo_agent` catalogue + valid `trial`/`active` entitlement on all 3 financial table `SELECT` policies. Verified `0` rows returned via direct SQL after entitlement revocation. |
+| `FI-R07` | Added server-derived `p_session_id uuid` to `record_financial_upload(...)` and locked `public.auth_sessions FOR SHARE` inside the persistence transaction. Verified `SESSION_REVOKED` (`28000`) rejection when revoked prior to commit. |
+| `FI-R08` | Added row-level `currency` check (`INR` only), retained strict pairing/arithmetic/date/duplicate/negative-cash checks. |
+| `FI-R09` | Added explicit cached-value formula XML fixture (`<f>1+1</f><v>2</v>`) test alongside existing malicious workbook matrix. Cooperative monotonic deadline and cleanup retained; hard OS-level process termination remains a Phase 3F hardening item. |
+| `FI-R10` | Verified concurrent identical accepted uploads (`ThreadPoolExecutor(max_workers=2)` → `1` accepted row, `1` `financial.upload.accepted` audit), downgrade refusal (`2BP01`) while accepted upload exists, and migration `0009 ↔ 0008` roundtrip. |
+
+### Test Warning Disposition
+- **Resolved:** `StarletteDeprecationWarning: 'HTTP_422_UNPROCESSABLE_ENTITY'` — migrated to `status.HTTP_422_UNPROCESSABLE_CONTENT`.
+- **Expected test fixture warning:** `UserWarning: Duplicate name: 'xl/workbook.xml'` from `zipfile.py` inside `test_c04_malicious_and_malformed_workbooks_rejected` (intentionally constructs a duplicate-member ZIP fixture to verify rejection).

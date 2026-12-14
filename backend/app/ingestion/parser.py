@@ -56,6 +56,7 @@ _COLUMN_ALIASES = {
     "pending_amount": {"pending amount", "pending", "outstanding", "outstanding amount", "balance due", "amount due"},
     "original_amount": {"original amount", "invoice amount", "bill amount", "gross amount"},
     "paid_amount": {"paid amount", "amount paid", "received amount", "settled amount"},
+    "currency": {"currency", "currency code", "curr"},
     "transaction_type": {"transaction type", "txn type", "entry type", "voucher type", "doc type", "document type"},
 }
 
@@ -74,10 +75,34 @@ _UNSUPPORTED_TXN_TYPES = (
     "on_account",
     "debit note",
     "debit_note",
+    "opening adjustment",
 )
 
+# FI-R04: Explicit allowlist for non-blank transaction types (blank is permitted with contract disclosure).
+_ALLOWED_TXN_TYPES = frozenset(
+    {
+        "invoice",
+        "sales invoice",
+        "tax invoice",
+        "ordinary invoice",
+        "bill",
+        "purchase bill",
+        "vendor bill",
+        "supplier bill",
+        "ordinary bill",
+    }
+)
+
+# FI-R02: Strict digit-grouping patterns (international 100,000.00 or Indian 1,00,000.00 or plain 100000.00).
+_PLAIN_NUM_RE = re.compile(r"^\d+(\.\d+)?$")
+_INTL_GROUP_RE = re.compile(r"^\d{1,3}(,\d{3})+(\.\d+)?$")
+_IN_GROUP_RE = re.compile(r"^\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$")
+_CURRENCY_PREFIX_RE = re.compile(r"^(?:₹|Rs\.?|INR)\s*", re.IGNORECASE)
+_MAX_EXPONENT_ABS = 30
+_MAX_RAW_MONEY_LEN = 100
+
 _GST_REG_TYPES = frozenset({"regular", "composition", "unregistered"})
-_DRCR_RE = re.compile(r"\b(dr|cr)\s*$", re.IGNORECASE)
+_DRCR_RE = re.compile(r"\s+\b(dr|cr)\s*$", re.IGNORECASE)
 
 
 @dataclass
@@ -158,9 +183,17 @@ def _parse_money(
 
     if isinstance(value, bool):
         issues.append(ParseIssue("error", "INVALID_AMOUNT", f"{field_name} must be a numeric amount.", sheet, row_no, field_name))
-        return None, str(value)[:100]
+        return None, None
 
-    raw_text = str(value).strip()[:100]
+    # FI-R02: Reject overly long raw monetary strings BEFORE validation (never silently truncate).
+    full_raw = str(value).strip()
+    if len(full_raw) > _MAX_RAW_MONEY_LEN:
+        issues.append(
+            ParseIssue("error", "INVALID_AMOUNT", f"{field_name} exceeds the maximum raw monetary text length.", sheet, row_no, field_name)
+        )
+        return None, None
+    raw_text = full_raw
+
     sign = Decimal("1")
 
     if isinstance(value, Decimal):
@@ -168,32 +201,105 @@ def _parse_money(
     elif isinstance(value, int):
         dec = Decimal(value)
     elif isinstance(value, float):
-        # Convert float safely via str() to avoid binary artifact noise (e.g. 10.1 -> Decimal('10.1')).
-        dec = Decimal(str(value))
-    else:
-        cleaned = raw_text.replace(",", "").replace("₹", "").replace("Rs.", "").replace("INR", "").strip()
-        drcr_match = _DRCR_RE.search(cleaned)
-        if drcr_match:
-            suffix = drcr_match.group(1).lower()
-            cleaned = cleaned[: drcr_match.start()].strip()
-            if side == "receivables" and suffix == "cr":
-                sign = Decimal("-1")
-            elif side == "payables" and suffix == "dr":
-                sign = Decimal("-1")
-        if cleaned.startswith("(") and cleaned.endswith(")"):
-            sign = -sign
-            cleaned = cleaned[1:-1].strip()
+        # Convert float safely via str(), then validate exponent & magnitude before quantizing.
         try:
-            dec = Decimal(cleaned)
-        except (InvalidOperation, ValueError):
+            dec = Decimal(str(value))
+        except (InvalidOperation, ValueError, OverflowError):
+            issues.append(ParseIssue("error", "INVALID_AMOUNT", f"{field_name} is not a valid decimal amount.", sheet, row_no, field_name))
+            return None, raw_text
+    else:
+        cleaned = raw_text
+        # FI-R02: Strip at most one leading accepted currency marker (INR / ₹ / Rs.).
+        curr_match = _CURRENCY_PREFIX_RE.match(cleaned)
+        if curr_match:
+            cleaned = cleaned[curr_match.end() :].strip()
+
+        drcr_match = _DRCR_RE.search(cleaned)
+        has_drcr = drcr_match is not None
+        drcr_suffix = ""
+        if drcr_match:
+            drcr_suffix = drcr_match.group(1).lower()
+            cleaned = cleaned[: drcr_match.start()].strip()
+
+        has_outer_minus = cleaned.startswith("-")
+        has_outer_plus = cleaned.startswith("+")
+        if has_outer_minus or has_outer_plus:
+            cleaned = cleaned[1:].strip()
+
+        has_parens = cleaned.startswith("(") and cleaned.endswith(")")
+        if has_parens:
+            cleaned = cleaned[1:-1].strip()
+
+        has_minus = has_outer_minus or cleaned.startswith("-")
+        has_plus = has_outer_plus or cleaned.startswith("+")
+        if cleaned.startswith("-") or cleaned.startswith("+"):
+            cleaned = cleaned[1:].strip()
+
+        # FI-R02: Reject conflicting sign notations (-500 Cr, (500) Cr, -(500), (-500), (+500), etc.).
+        if sum((1 if has_parens else 0, 1 if has_drcr else 0, 1 if (has_minus or has_plus) else 0)) > 1:
+            issues.append(
+                ParseIssue(
+                    "error",
+                    "CONFLICTING_SIGN_NOTATION",
+                    f"{field_name} uses conflicting sign notations (combine only one of minus, parentheses, or Dr/Cr).",
+                    sheet,
+                    row_no,
+                    field_name,
+                )
+            )
+            return None, raw_text
+
+        if has_minus or has_plus:
+            if has_minus:
+                sign = Decimal("-1")
+        elif has_parens:
+            sign = Decimal("-1")
+        elif has_drcr:
+            if side == "receivables" and drcr_suffix == "cr":
+                sign = Decimal("-1")
+            elif side == "payables" and drcr_suffix == "dr":
+                sign = Decimal("-1")
+
+        # Reject scientific notation like 1E1000 and malformed digit grouping like 1,2,3.00.
+        if not (_PLAIN_NUM_RE.match(cleaned) or _INTL_GROUP_RE.match(cleaned) or _IN_GROUP_RE.match(cleaned)):
+            issues.append(
+                ParseIssue(
+                    "error",
+                    "INVALID_AMOUNT",
+                    f"{field_name} has invalid numeric syntax or digit grouping.",
+                    sheet,
+                    row_no,
+                    field_name,
+                )
+            )
+            return None, raw_text
+
+        unsigned_str = cleaned.replace(",", "")
+        try:
+            dec = Decimal(unsigned_str)
+        except (InvalidOperation, ValueError, OverflowError):
             issues.append(ParseIssue("error", "INVALID_AMOUNT", f"{field_name} is not a valid decimal amount.", sheet, row_no, field_name))
             return None, raw_text
 
+    # FI-R01: Validate finite, exponent bounds, and magnitude BEFORE quantizing!
     if not dec.is_finite():
         issues.append(ParseIssue("error", "INVALID_AMOUNT", f"{field_name} must be a finite amount.", sheet, row_no, field_name))
         return None, raw_text
 
-    dec = (dec * sign).quantize(_CENT, rounding=ROUND_HALF_UP)
+    exp = dec.as_tuple().exponent
+    if isinstance(exp, int) and abs(exp) > _MAX_EXPONENT_ABS:
+        issues.append(ParseIssue("error", "AMOUNT_OUT_OF_RANGE", f"{field_name} exponent is outside supported bounds.", sheet, row_no, field_name))
+        return None, raw_text
+
+    if abs(dec) > _MAX_MONEY:
+        issues.append(ParseIssue("error", "AMOUNT_OUT_OF_RANGE", f"{field_name} exceeds the maximum supported magnitude.", sheet, row_no, field_name))
+        return None, raw_text
+
+    try:
+        dec = (dec * sign).quantize(_CENT, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, OverflowError, ValueError):
+        issues.append(ParseIssue("error", "AMOUNT_OUT_OF_RANGE", f"{field_name} could not be rounded safely within supported bounds.", sheet, row_no, field_name))
+        return None, raw_text
 
     if abs(dec) > _MAX_MONEY:
         issues.append(ParseIssue("error", "AMOUNT_OUT_OF_RANGE", f"{field_name} exceeds the maximum supported magnitude.", sheet, row_no, field_name))
@@ -402,12 +508,24 @@ def parse_financial_workbook(
             raw_summary[key] = row[first_idx + 1]
             summary_lineage[key] = row_no
 
-        company_id = str(raw_summary.get("company_id") or "").strip()
+        company_id_val = raw_summary.get("company_id")
+        company_id = str(company_id_val).strip() if company_id_val is not None else ""
         if not company_id:
             issues.append(ParseIssue("error", "MISSING_SUMMARY_FIELD", "Summary field 'Company ID' is required.", summary_name, None, "company_id"))
-        company_name = str(raw_summary.get("company_name") or "").strip()
+        elif len(company_id) > 80:
+            issues.append(
+                ParseIssue("error", "FIELD_LENGTH_EXCEEDED", "Company ID exceeds the 80-character limit (silent truncation is prohibited).", summary_name, summary_lineage.get("company_id"), "company_id")
+            )
+            company_id = ""
+        company_name_val = raw_summary.get("company_name")
+        company_name = str(company_name_val).strip() if company_name_val is not None else ""
         if not company_name:
             issues.append(ParseIssue("error", "MISSING_SUMMARY_FIELD", "Summary field 'Company Name' is required.", summary_name, None, "company_name"))
+        elif len(company_name) > 160:
+            issues.append(
+                ParseIssue("error", "FIELD_LENGTH_EXCEEDED", "Company Name exceeds the 160-character limit (silent truncation is prohibited).", summary_name, summary_lineage.get("company_name"), "company_name")
+            )
+            company_name = ""
 
         as_of_date = _parse_date(
             raw_summary.get("as_of_date"),
@@ -483,6 +601,27 @@ def parse_financial_workbook(
         )
         if fy_start is None and as_of_date is not None:
             fy_start = _indian_fy_start(as_of_date)
+            issues.append(
+                ParseIssue(
+                    "warning",
+                    "DEFAULT_FY_START_APPLIED",
+                    "Financial year start was omitted; defaulted to Indian FY start (1 April).",
+                    summary_name,
+                    None,
+                    "financial_year_start",
+                )
+            )
+        elif fy_start is not None and as_of_date is not None and fy_start > as_of_date:
+            issues.append(
+                ParseIssue(
+                    "error",
+                    "INVALID_FY_START",
+                    "Financial year start cannot be after the reporting as-of date.",
+                    summary_name,
+                    summary_lineage.get("financial_year_start"),
+                    "financial_year_start",
+                )
+            )
 
         gst_reg = str(raw_summary.get("gst_registration_type") or "").strip().lower() or None
         if gst_reg is not None and gst_reg not in _GST_REG_TYPES:
@@ -565,16 +704,31 @@ def parse_financial_workbook(
                     continue
                 seen_keys.add(dup_key)
 
-                # Explicit transaction type check (C-03 / CD-05) even when amount is positive!
-                txn_type_raw = str(_get("transaction_type") or "").strip().lower()
+                # FI-R08: Strict row-level currency check if column is present.
+                row_currency = str(_get("currency") or "").strip().upper()
+                if row_currency and row_currency != "INR":
+                    issues.append(
+                        ParseIssue(
+                            "error",
+                            "UNSUPPORTED_CURRENCY",
+                            f"Row currency '{row_currency}' is not supported. Only INR is accepted in MVP contract v1.0.",
+                            sheet_name,
+                            r_no,
+                            "currency",
+                        )
+                    )
+                    continue
+
+                # FI-R04: Explicit allowlist for non-blank transaction types (CD-05).
+                txn_type_raw = str(_get("transaction_type") or "").strip()
                 if txn_type_raw:
                     txn_norm = _norm(txn_type_raw)
-                    if any(marker == txn_norm or marker in txn_norm for marker in _UNSUPPORTED_TXN_TYPES):
+                    if txn_norm not in _ALLOWED_TXN_TYPES:
                         issues.append(
                             ParseIssue(
                                 "error",
                                 "UNSUPPORTED_TRANSACTION_TYPE",
-                                f"Transaction type '{txn_type_raw}' is legitimate but not supported in MVP contract v1.0. Only ordinary invoices/bills are accepted.",
+                                f"Transaction type '{txn_type_raw}' is not supported by MVP contract v1.0. Only ordinary invoices/bills are accepted.",
                                 sheet_name,
                                 r_no,
                                 "transaction_type",
@@ -606,6 +760,19 @@ def parse_financial_workbook(
                     unknown_due_totals[side] += pending
 
                 side_totals[side] += pending
+                if side_totals[side] > _MAX_MONEY:
+                    issues.append(
+                        ParseIssue(
+                            "error",
+                            "AGGREGATE_AMOUNT_OUT_OF_RANGE",
+                            f"{side.title()} aggregate total exceeds maximum NUMERIC(18,2) precision.",
+                            sheet_name,
+                            r_no,
+                            "pending_amount",
+                        )
+                    )
+                    side_totals[side] -= pending
+                    continue
                 side_counts[side] += 1
                 items.append(
                     {
@@ -644,8 +811,8 @@ def parse_financial_workbook(
 
         has_error = any(i.severity == "error" for i in issues)
         summary_out = {
-            "company_id": company_id[:80] if company_id else None,
-            "company_name": company_name[:160] if company_name else None,
+            "company_id": company_id or None,
+            "company_name": company_name or None,
             "as_of_date": as_of_date.isoformat() if as_of_date else None,
             "financial_year_start": fy_start.isoformat() if fy_start else None,
             "currency": currency_raw if currency_raw == "INR" else None,
