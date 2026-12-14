@@ -10,6 +10,7 @@ class Settings:
     app_name: str = "SanMitra AgentCloud API"
     environment: str = "production"
     database_url: str | None = None
+    auth_sync_database_url: str | None = None
     auth_provider: str = "supabase"
     auth_issuer: str | None = None
     auth_audience: str = "authenticated"
@@ -48,6 +49,7 @@ def get_settings() -> Settings:
     return Settings(
         environment=os.getenv("AGENTCLOUD_ENV", "production"),
         database_url=os.getenv("DATABASE_URL"),
+        auth_sync_database_url=os.getenv("AUTH_SYNC_DATABASE_URL") or None,
         auth_provider=os.getenv("AUTH_PROVIDER", "supabase").strip().lower(),
         auth_issuer=os.getenv("AUTH_ISSUER") or None,
         auth_audience=os.getenv("AUTH_AUDIENCE", "authenticated"),
