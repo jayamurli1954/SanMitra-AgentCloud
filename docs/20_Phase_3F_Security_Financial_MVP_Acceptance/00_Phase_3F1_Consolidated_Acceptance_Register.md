@@ -73,3 +73,9 @@ See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Brows
 - Branch: `phase3f/production-operational-readiness` (docs-only draft PR, unmerged; zero external provisioning, zero expenditure).
 - Documents: `16_Phase_3F4_Production_Deployment_Architecture.md`, `17_Phase_3F4_Authentication_and_Identity_Acceptance_Plan.md`, `18_Phase_3F4_Data_Residency_Retention_and_Privacy.md`, `19_Phase_3F4_Backup_Recovery_and_Operational_Security.md`, `20_Phase_3F4_Infrastructure_Cost_and_Founder_Decisions.md`, `21_Phase_3F4_Residual_Gate_Execution_Register.md`.
 - Local `pg_dump` drill empirically confirmed `FORCE RLS` blocks plain `pg_dump` under `agentcloud_migrator` (`agent_entitlements`).
+
+
+### Phase 3F.4.1 Corrections (`OP-R01`–`OP-R09`)
+
+- Added deliverables `22`–`25` (`22_Phase_3F4_Managed_PostgreSQL_Compatibility_Assessment.md`, `23_Phase_3F4_Local_Backup_Restore_Acceptance_Report.md`, `24_Phase_3F4_Parser_Resource_and_Hosting_Capacity_Report.md`, `25_Phase_3F4_Operational_Readiness_Correction_Matrix.md`).
+- Updated `16`, `18`, `19`, `20`, and `21` with verified findings: Render has **no India region** (`singapore` processing residency), `MAX_CONCURRENT_PARSES = 2` is **hardcoded**, `sslmode=verify-full` required, `pg_dump --schema-only` succeeded (`208,338 B`, `0 CREATE ROLE`) while full data restore remains blocked pending superuser/managed backup, and `OP-R08` zero silent downgrades confirmed.

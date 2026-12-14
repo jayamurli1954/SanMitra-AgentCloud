@@ -66,3 +66,5 @@ See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Imp
 - **Branch:** `phase3f/production-operational-readiness` (branched from merged PR #32 `cb776407dc5de0f6f726fe210751a46aa031235a`).
 - **Deliverables:** Documents `16`–`21` in `docs/20_Phase_3F_Security_Financial_MVP_Acceptance/`.
 - **Stop Gate:** Leave Phase 3F.4.1 PR open/draft/unmerged. Do not provision external services or spend money without explicit Founder authorization of `OPS-D01`–`OPS-D08`.
+
+- **Corrections (`OP-R01`–`OP-R09`):** Added documents `22`–`25` and updated `16`, `18`–`21` on draft **PR #33** (unmerged). All provisional Founder decisions (`OPS-D01`–`OPS-D08`) remain **proposed** pending Hostinger hPanel plan verification and explicit Founder approval.

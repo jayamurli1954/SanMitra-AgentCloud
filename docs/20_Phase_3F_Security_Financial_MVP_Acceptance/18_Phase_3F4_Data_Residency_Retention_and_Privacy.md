@@ -47,3 +47,14 @@
 - [ ] Disclose memory-only browser policy and explicitly warn that copied/downloaded/printed exports leave AgentCloud's boundary (already shown in UI).
 - [ ] Define **grievance / support contact** email and breach-notification procedure (align timelines with legal counsel review of DPDP Act, 2023).
 - [ ] Execute vendor DPAs for hosting, DB/Auth, SMTP, and monitoring providers before ingesting any real customer financial data.
+
+
+---
+
+## `OP-R04` Complete Data Processing Path Addendum (14 December 2026)
+
+- **Storage residency ≠ Processing residency:** Supabase `ap-south-1` (Mumbai) covers database & Auth storage, **not** backend compute when FastAPI runs outside India.
+- **Render `singapore` path:** Customer Browser (India) → Static CDN (Global) → FastAPI Backend (**Singapore**) → Supabase Auth & PostgreSQL (**Mumbai, India**). Temporary in-memory XLSX parsing & JSON report generation occur in Singapore.
+- **Hostinger India KVM Mumbai path:** Customer Browser (India) → Static CDN (Global) → FastAPI Backend (**Mumbai, India**) → Supabase Auth & PostgreSQL (**Mumbai, India**).
+- **Subprocessors to disclose in privacy notice:** Frontend CDN, FastAPI host, Supabase (AWS `ap-south-1`), SMTP provider (e.g., Resend — confirm region/DPA), and monitoring/support access.
+- **DPDP disclaimer:** This mapping is an engineering inventory only, not a legal compliance determination.

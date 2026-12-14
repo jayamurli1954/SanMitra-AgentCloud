@@ -49,3 +49,15 @@
 2. **After Founder Infra Approval (`Phase 3F.4.2`):** Provision **staging** environment (Supabase `ap-south-1`, FastAPI host, Resend SMTP, TLS/CORS, backups).
 3. **Live Staging Acceptance (`Phase 3F.4.3`):** Execute `IS-03`, `IS-04`, `IS-05`, `SR-07`, `WR-B03`, `BA-P02`, `BA-P04` reverse-proxy check, and real backup/restore drill.
 4. **Final MVP Acceptance (`Phase 3F.5`):** Consolidated go/no-go review for official MVP → controlled customer pilot (≤5 businesses) → commercial launch.
+
+
+---
+
+## `OP-R08` Reconciliation Note — Zero Silent Downgrades (14 December 2026)
+
+Per independent review **`OP-R08`**, original mandatory deadlines remain preserved verbatim and are **not** silently downgraded to Pilot or Commercial:
+- **`FI-P01`, `FI-P02`, `FI-P03`, `C-01`–`C-06`, `RI-MVP-01`**: All mandatory financial integrity, workbook safety, and advisory safety requirements remain active MVP/Pilot gates (with `C-01`–`C-05` implemented & verified in Phases 3C/3D/3F.2, and `C-06`/`FI-P03` broader accountant validation pack open under `SF-P04`).
+- **`BA-P01`, `BA-P03`, `SF-P01`, `BA-P05` (archived rejection)**: Remain **MVP** gates (do **not** defer to commercial).
+- **`SF-P02`, `SF-P03`, `SF-P04`, `BA-P02`, `BA-P04`, `PI-R01`, `PI-R02`, `DI-P01`–`DI-P03`, `FE-P01`–`FE-P03`, `WR-B03`, `WR-D01`, `WR-D02`, `IS-03`–`IS-05`, `SR-07`, `OPS-01`–`OPS-07`**: Remain mandatory **Pilot** gates before **any** external customer business ingests real financial data.
+- **`ED-F01` (multi-operator), `WD-07`/`WD-08`, `BA-P05` (full a11y audit)**: Remain **Commercial / Multi-Op** gates.
+- Any downgrade of a mandatory MVP gate requires **explicit written Founder approval**.

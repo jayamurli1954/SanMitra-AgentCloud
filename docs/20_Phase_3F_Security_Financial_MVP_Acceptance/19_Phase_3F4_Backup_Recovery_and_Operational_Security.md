@@ -63,3 +63,12 @@ Executed `pg_dump.exe` (`PostgreSQL 16`, `C:\Program Files\PostgreSQL\16\bin\pg_
 | **Logging & Redaction** | Retain `SafeErrorMiddleware` JSON logging (`route_template` + `error_category` only); zero JWTs, cookies, filenames, or financial amounts | `IS-05`, `OPS-06` |
 | **Dependency Scanning** | CI/scheduled `pip-audit` + `npm audit` + GitHub Dependabot alerts; patch critical/high CVEs within 7 days | `OPS-07` |
 | **Incident Response** | Document 1-page founder runbook: detect → contain (revoke sessions/entitlements/keys) → assess scope (RLS/audit logs) → notify affected customers → post-mortem | `OPS-07` |
+
+
+---
+
+## `OP-R05` & `OP-R06` Security Corrections Addendum (14 December 2026)
+
+- **`OP-R05` — TLS Server Identity Verification:** PostgreSQL `sslmode=require` encrypts transit **without** verifying the server certificate or hostname against a trusted CA. Production database URLs **must** enforce **`sslmode=verify-full`** with provider-supplied CA root certificate (`sslrootcert=/path/to/prod-ca.crt`) and strict hostname matching. Verify HTTPS-only frontend/API, strict single-origin CORS, CSP, `Cache-Control: private, no-store`, and `DEV_TOKEN_AUTH_ENABLED=false`.
+- **`OP-R06` — Hardcoded Parser Concurrency:** `MAX_CONCURRENT_PARSES = 2` is hardcoded in `backend/app/ingestion/isolated_parser.py:20` (per application worker process, NOT deployment-wide). Deployment-wide concurrency equals `containers × workers × 2`.
+- **`OP-R03` Cross-Ref:** Plain `pg_dump` fails closed under `agentcloud_migrator` (`FORCE RLS` on `agent_entitlements`), while `pg_dump --schema-only` succeeded (`208,338 B`, `0 CREATE ROLE`). See `23_Phase_3F4_Local_Backup_Restore_Acceptance_Report.md`.

@@ -63,3 +63,11 @@ flowchart LR
 - Production build **must** leave `VITE_ENABLE_DEV_TOKEN_AUTH` unset (`false`), enforced in `frontend/src/App.tsx`.
 - Backend production config **must** set `AGENTCLOUD_ENV=production` and `AUTH_PROVIDER=supabase`; startup rejects `local_test` in production.
 - No staging/dev database credentials may be shared with production.
+
+
+---
+
+## `OP-R04` & `OP-R06` Corrections Addendum (14 December 2026)
+
+- **`OP-R04` — Processing vs Storage Residency:** Official Render documentation confirms **Render has NO India region** (supported regions: `singapore`, `frankfurt`, `oregon`, `ohio`, `virginia`). Deploying FastAPI on Render `singapore` with Supabase in `ap-south-1` (Mumbai) means **financial data is processed in Singapore even when stored in Mumbai**. If strict India processing residency is required, FastAPI must be hosted on an India-region server (e.g., Hostinger India KVM Mumbai or an India-region cloud container).
+- **`OP-R06` — `MAX_CONCURRENT_PARSES` Hardcoded:** `MAX_CONCURRENT_PARSES = 2` is hardcoded in `backend/app/ingestion/isolated_parser.py:20` (not env-configurable). Do **not** assume it can be lowered to `1` via env var on Render Starter `512 MB`. See `24_Phase_3F4_Parser_Resource_and_Hosting_Capacity_Report.md` for measured `~304 MB` Python RSS floor (`2 GB+` pilot floor recommended).

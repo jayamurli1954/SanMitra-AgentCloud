@@ -85,3 +85,33 @@
 | **OPS-D06** | **Retention Policy** | A) Lean MVP (30d post-delete purge, 90d rejected, 12m audit) · B) Extended 12–24m · C) Configurable | **A — Lean MVP** (review with legal counsel) |
 | **OPS-D07** | **Backup & RPO/RTO** | A) Daily + weekly off-host (`RPO ≤24h`, `RTO ≤4h`) for pilot; evaluate PITR at 25+ customers | **A** |
 | **OPS-D08** | **Browser Automation Dep** | A) Keep zero Playwright dependency · B) Add Playwright in devDependencies for CI E2E | **A** for now (defer Playwright until post-MVP regression growth warrants it) |
+
+
+---
+
+## `OP-R09` Upfront Outlay, Renewal Pricing & Scaling Triggers Addendum (14 December 2026)
+
+### Side-by-Side Pilot Comparison (Up to 5 Businesses — Corrected)
+
+| Item | Option A: Existing SanMitra Infra Reuse | Option B: Render Standard + Supabase Pro | Option C: Hostinger India KVM 2 + Supabase Pro |
+|---|---|---|---|
+| **Backend Monthly Recurring (Promo / Standard)** | `₹0` incremental (verify spare RAM/CPU & India region first!) | **`$25/mo`** (no long-term promo jump) | `₹779/mo` (24-mo promo) → **`₹1,199/mo` standard renewal** |
+| **Backend Upfront Cash Outlay** | `₹0` (existing contract) | **`$25` (1 month)** | **`₹18,696` + 18% GST = `₹22,061`** upfront (24-mo promo term required!) |
+| **Supabase Pro (Auth + PG `ap-south-1`)** | `$25/mo` (if reusing backend only) | `$25/mo` | `$25/mo` (`~₹2,125–₹2,200/mo` @ ₹85–₹88/USD) |
+| **SMTP (Resend Free)** | `$0` (100/day cap) | `$0` (100/day cap) | `$0` (100/day cap) |
+| **Independent Off-Host Backup + Monitoring** | `$0–$2/mo` (small `<1 GB` encrypted archive) | `$0–$2/mo` | `$0–$2/mo` |
+| **Est. Monthly Taxes (18% GST) + FX (~3%) + Buffer (15%)** | Verify existing plan billing | `~$17/mo` | `~$11/mo` on Supabase + 18% GST already in Hostinger invoice |
+| **True Monthly Equivalent (incl. GST/FX/buffer)** | TBD after hPanel audit | **`~$67–$70/mo` (~₹5,800–₹6,200/mo)** | **`~₹4,600–₹5,000/mo`** (amortized promo) / **`~₹5,200–₹5,600/mo`** (renewal) |
+| **Server Admin Burden** | Shared w/ existing site | **Low** (managed PaaS) | **High** (self-managed Linux, TLS, patching, firewall, backups) |
+| **India Processing Residency** | Verify existing DC region | **No** (Render `singapore`) | **Yes** (Hostinger Mumbai DC) |
+
+### Measurable Scaling Triggers (Not Customer Count Alone)
+Scale compute/database tiers **only** when observed metrics cross thresholds:
+- **DB size:** `>70%` of included `8 GB` quota (`~5.6 GB`).
+- **RAM / OOM risk:** sustained container memory `>75%` or any OOM kill during XLSX uploads.
+- **CPU / latency:** p95 API latency `>2.5s` (non-upload) or sustained `>70%` CPU over 15 minutes.
+- **Upload contention:** repeated `HTTP 503` parser semaphore rejections during business hours.
+- **Email volume:** `>70/day` transactional emails (upgrade Resend Free → Pro `$20/mo`).
+- **RPO requirement:** customer SLA requires `<24h` RPO (enable Supabase PITR `~$100/mo`).
+
+> **Provisional Founder Decision Status:** `OPS-D01`–`OPS-D08` remain **proposed** awaiting explicit Founder confirmation after checking the existing Hostinger hPanel subscription. Current authorized expenditure remains **`₹0`**.
