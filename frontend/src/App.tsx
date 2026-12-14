@@ -47,6 +47,10 @@ const DEV_TOKEN_AUTH_ENABLED =
 
 /** Minimum interval between automatic focus/navigation revalidation checks (ms). */
 const REVALIDATE_COOLDOWN_MS = 15_000;
+/** FD-3F-04 / FE-P01: Bounded periodic revalidation while sensitive financial reports remain visible & tab active. */
+const PERIODIC_REVALIDATE_MS = 60_000;
+/** Max consecutive network failures before concealing sensitive financial reports until auth is re-verified. */
+const MAX_CONSECUTIVE_REVALIDATE_FAILURES = 2;
 
 const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "dashboard", label: "Executive Dashboard" },
@@ -81,6 +85,8 @@ export default function App() {
   const uploadsReqSeqRef = useRef(0);
   const reportReqSeqRef = useRef(0);
   const lastRevalidateRef = useRef(0);
+  const revalidatingRef = useRef(false);
+  const revalidateFailuresRef = useRef(0);
 
   // Mirror current generation keys in refs so async callbacks can never resurrect logged-out or stale sessions.
   const sessionGenRef = useRef(state.sessionGeneration);
@@ -111,13 +117,16 @@ export default function App() {
   const revalidateOnboarding = useCallback(async (force = false): Promise<boolean> => {
     const tok = tokenRef.current;
     if (!tok) return false;
+    if (revalidatingRef.current) return false;
     const now = Date.now();
     if (!force && now - lastRevalidateRef.current < REVALIDATE_COOLDOWN_MS) return true;
+    revalidatingRef.current = true;
     lastRevalidateRef.current = now;
     const capturedSessionGen = sessionGenRef.current;
     try {
       const onboarding = await fetchOnboardingStatus(tok);
       if (sessionGenRef.current !== capturedSessionGen || tokenRef.current !== tok) return false;
+      revalidateFailuresRef.current = 0;
       dispatch({ type: "UPDATE_ONBOARDING", sessionGeneration: capturedSessionGen, onboarding });
       const wsId = activeWsRef.current;
       const ws = onboarding.workspaces.find((w) => w.workspace_id === wsId);
@@ -127,8 +136,26 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) {
         abortAllInFlight();
         dispatch({ type: "CLEAR_ALL", sessionExpired: true, error: "Your session has expired. Please sign in again." });
+        return false;
+      }
+      revalidateFailuresRef.current += 1;
+      if (revalidateFailuresRef.current >= MAX_CONSECUTIVE_REVALIDATE_FAILURES) {
+        // FE-P01: Fail closed when continued authorization cannot be verified beyond tolerance.
+        dispatch({
+          type: "APPLY_REPORT_ERROR",
+          sessionGeneration: capturedSessionGen,
+          generation: genRef.current,
+          requestId: ++reportReqSeqRef.current,
+          workspaceId: activeWsRef.current ?? "",
+          uploadId: activeUploadRef.current ?? "",
+          error: "Unable to verify continued workspace authorization. Sensitive reports have been cleared.",
+          revoked: true,
+          serviceUnavailable: true,
+        });
       }
       return false;
+    } finally {
+      revalidatingRef.current = false;
     }
   }, [abortAllInFlight]);
 
@@ -137,9 +164,23 @@ export default function App() {
     const onFocus = () => {
       void revalidateOnboarding(false);
     };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void revalidateOnboarding(false);
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [state.token, revalidateOnboarding]);
+    document.addEventListener("visibilitychange", onVisibility);
+    // FE-P01 / FD-3F-04: Periodic 60s revalidation while sensitive financial reports remain visible & tab active.
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible" && (activeUploadRef.current || state.intelligence || state.brief)) {
+        void revalidateOnboarding(true);
+      }
+    }, PERIODIC_REVALIDATE_MS);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [state.token, state.intelligence, state.brief, revalidateOnboarding]);
 
   function navigate(next: RouteId) {
     setMobileMenuOpen(false);

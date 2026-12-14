@@ -14,6 +14,7 @@ import type {
   WorkspaceMemberListResponse,
 } from "../types";
 import {
+  assertReportIdentity,
   parseBusinessBriefResponse,
   parseCfoIntelligence,
   parseMemberListResponse,
@@ -194,7 +195,9 @@ export async function fetchCfoIntelligence(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/intelligence`,
     { token, signal },
   );
-  return parseCfoIntelligence(res.data);
+  const intel = parseCfoIntelligence(res.data);
+  assertReportIdentity(workspaceId, uploadId, intel);
+  return intel;
 }
 
 export async function fetchBusinessBrief(
@@ -207,7 +210,9 @@ export async function fetchBusinessBrief(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/business-brief`,
     { token, signal },
   );
-  return parseBusinessBriefResponse(res.data);
+  const brief = parseBusinessBriefResponse(res.data);
+  assertReportIdentity(workspaceId, uploadId, brief.intelligence);
+  return brief;
 }
 
 export async function fetchWorkspaceMembers(

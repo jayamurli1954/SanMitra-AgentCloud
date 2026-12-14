@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.context import set_transaction_tenant_context
 from app.ingestion import CONTRACT_VERSION, PARSER_VERSION
-from app.ingestion.parser import parse_financial_workbook
+from app.ingestion.isolated_parser import parse_workbook_isolated
 from app.ingestion.schemas import (
     FinancialItemsListResponse,
     FinancialSnapshotItemResponse,
@@ -127,7 +127,7 @@ def submit_financial_workbook(
 ) -> tuple[FinancialUploadSummary, int]:
     safe_name = sanitize_filename(filename)
     sha256_hex = hashlib.sha256(content).hexdigest()
-    parsed = parse_financial_workbook(content, filename=safe_name)
+    parsed = parse_workbook_isolated(content, filename=safe_name)
 
     set_transaction_tenant_context(session, user_id=user_id, workspace_id=workspace_id)
     try:

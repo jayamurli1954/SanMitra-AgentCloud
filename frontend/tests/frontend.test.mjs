@@ -15,6 +15,9 @@ import {
 } from "../src/lib/state.ts";
 import {
   ContractValidationError,
+  assertReportIdentity,
+  parseBusinessBriefResponse,
+  parseCfoIntelligence,
   parseMemberListResponse,
   parseOnboardingStatus,
   parseSessionInfo,
@@ -356,4 +359,70 @@ test("FE-F05: runtime validators match real backend Pydantic schemas and fail cl
   });
   assert.equal(agents.items[0].agent_key, "cfo_agent");
   assert.throws(() => parseWorkspaceAgentListResponse({ agents: [] }), ContractValidationError);
+});
+
+test("FE-P02: nested financial validators enforce lineage equality, identity match, and fail closed", () => {
+  const lineage = {
+    workspace_id: "ws-1",
+    upload_id: "up-1",
+    upload_version: 1,
+    content_sha256: "a".repeat(64),
+    contract_version: "1.0.0",
+    parser_version: "1.0.0",
+    company_id: "SM-1",
+    company_name: "Test Co",
+    as_of_date: "2026-12-14",
+    financial_year_start: "2026-04-01",
+    currency: "INR",
+    evaluation_date: "2026-12-14",
+    is_historical_eval_override: false,
+    utc_current_date: "2026-12-14",
+    intelligence_engine_version: "1.0.0",
+    risk_policy_version: "1.0.0",
+    business_brief_version: "1.0.0",
+  };
+  const side = {
+    total_outstanding: "100.00",
+    item_count: 1,
+    confirmed_overdue: { count: 0, total: "0.00", share_pct: "0.00" },
+    due_today: { count: 0, total: "0.00" },
+    not_yet_due: { count: 1, total: "100.00" },
+    due_date_unknown: { count: 0, total: "0.00", share_pct: "0.00" },
+    aging_buckets: {
+      "1_30": { label: "1-30", count: 0, total: "0.00" },
+      "31_60": { label: "31-60", count: 0, total: "0.00" },
+      "61_90": { label: "61-90", count: 0, total: "0.00" },
+      "91_plus": { label: "91+", count: 0, total: "0.00" },
+    },
+    upcoming_horizons: {
+      "7d": { horizon_days: 7, count: 1, total: "100.00", definition: "next 7d" },
+      "14d": { horizon_days: 14, count: 1, total: "100.00", definition: "next 14d" },
+      "30d": { horizon_days: 30, count: 1, total: "100.00", definition: "next 30d" },
+    },
+    concentration: { basis: "outstanding", disclosure: "d", party_count: 1, top_1_share_pct: "100.00", top_3_share_pct: "100.00", top_5_share_pct: "100.00", top_parties: [{ party: "A", amount: "100.00", share_pct: "100.00" }] },
+    top_overdue: [],
+  };
+  const intel = {
+    lineage,
+    data_quality: { ar_reconciliation_status: "reconciled", ap_reconciliation_status: "reconciled", reconciliation_note: "ok", staleness_days: 0, historical_staleness_days: 0, current_staleness_days: 0, is_future_dated_snapshot: false, is_currently_future_dated_snapshot: false, is_historical_eval_override: false, unsupported_transactions_note: "none" },
+    cash_and_liquidity: { reported_cash_and_bank: "500.00", disclaimer: "d", horizons: { "7d": { horizon_days: 7, identified_obligations: "0.00", components: { overdue_payables: "0.00", payables_due_today: "0.00", future_payables_in_horizon: "0.00" }, scheduled_receivables_in_horizon: "100.00", cash_coverage_ratio: null, cash_coverage_pct: null, indicative_funding_gap: "0.00" }, "14d": { horizon_days: 14, identified_obligations: "0.00", components: { overdue_payables: "0.00", payables_due_today: "0.00", future_payables_in_horizon: "0.00" }, scheduled_receivables_in_horizon: "100.00", cash_coverage_ratio: null, cash_coverage_pct: null, indicative_funding_gap: "0.00" }, "30d": { horizon_days: 30, identified_obligations: "0.00", components: { overdue_payables: "0.00", payables_due_today: "0.00", future_payables_in_horizon: "0.00" }, scheduled_receivables_in_horizon: "100.00", cash_coverage_ratio: null, cash_coverage_pct: null, indicative_funding_gap: "0.00" } } },
+    receivables: side,
+    payables: side,
+    working_capital_exposure: { net_trade_exposure: "0.00", note: "n" },
+    fytd_performance: { available: false, income_fytd: null, expense_fytd: null, indicative_surplus_deficit: null, indicative_margin_pct: null, label: "N/A" },
+    statutory_exposure: { gst_payable: null, gst_registration_type: null, note: "n" },
+    risks: [{ code: "R1", severity: "low", observed_value: "0", threshold: "1", explanation: "ok", policy_note: "p" }],
+    management_actions: [{ priority: "low", code: "M1", action: "review" }],
+    unsupported_metrics_excluded: [],
+    accuracy_disclosure: "disc",
+  };
+  const parsed = parseCfoIntelligence(intel);
+  assertReportIdentity("ws-1", "up-1", parsed);
+  assert.throws(() => assertReportIdentity("ws-1", "up-WRONG", parsed), ContractValidationError);
+  assert.throws(
+    () => parseBusinessBriefResponse({ lineage: { ...lineage, upload_id: "up-MISMATCH" }, format_version: "1.0.0", intelligence: intel, markdown: "# m", plain_text: "p" }),
+    ContractValidationError,
+  );
+  const badRisk = { ...intel, risks: [{ code: "R1", severity: "critical", observed_value: "0", threshold: "1", explanation: "bad", policy_note: "p" }] };
+  assert.throws(() => parseCfoIntelligence(badRisk), ContractValidationError);
 });

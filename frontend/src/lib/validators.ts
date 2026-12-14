@@ -308,23 +308,113 @@ export function parseWorkspaceAgentListResponse(raw: unknown): WorkspaceAgentLis
   };
 }
 
+const VALID_SEVERITIES = new Set<string>(["high", "medium", "low", "info"]);
+const VALID_PRIORITIES = new Set<string>(["high", "medium", "low"]);
+const AGING_KEYS = ["1_30", "31_60", "61_90", "91_plus"] as const;
+const HORIZON_KEYS = ["7d", "14d", "30d"] as const;
+
+function assertLineage(raw: unknown, ctx: string): Record<string, unknown> {
+  if (!isRecord(raw)) throw new ContractValidationError(`Invalid ${ctx}: expected object.`);
+  reqStr(raw, "workspace_id", ctx);
+  reqStr(raw, "upload_id", ctx);
+  reqNum(raw, "upload_version", ctx);
+  reqStr(raw, "content_sha256", ctx);
+  reqStr(raw, "contract_version", ctx);
+  reqStr(raw, "parser_version", ctx);
+  reqStr(raw, "company_id", ctx);
+  reqStr(raw, "company_name", ctx);
+  reqStr(raw, "as_of_date", ctx);
+  optStr(raw, "financial_year_start", ctx);
+  reqStr(raw, "currency", ctx);
+  reqStr(raw, "evaluation_date", ctx);
+  reqBool(raw, "is_historical_eval_override", ctx);
+  reqStr(raw, "utc_current_date", ctx);
+  reqStr(raw, "intelligence_engine_version", ctx);
+  reqStr(raw, "risk_policy_version", ctx);
+  reqStr(raw, "business_brief_version", ctx);
+  return raw;
+}
+
 function assertSideIntelligence(raw: unknown, label: string): SideIntelligence {
-  if (!isRecord(raw) || !isRecord(raw.confirmed_overdue) || !isRecord(raw.due_date_unknown) || !isRecord(raw.aging_buckets) || !isRecord(raw.concentration)) {
+  if (
+    !isRecord(raw) ||
+    !isRecord(raw.confirmed_overdue) ||
+    !isRecord(raw.due_today) ||
+    !isRecord(raw.not_yet_due) ||
+    !isRecord(raw.due_date_unknown) ||
+    !isRecord(raw.aging_buckets) ||
+    !isRecord(raw.upcoming_horizons) ||
+    !isRecord(raw.concentration)
+  ) {
     throw new ContractValidationError(`Invalid CFO intelligence ${label} section.`);
   }
   reqDecimalStr(raw, "total_outstanding", label);
+  reqNum(raw, "item_count", label);
+  reqNum(raw.confirmed_overdue, "count", `${label}.confirmed_overdue`);
   reqDecimalStr(raw.confirmed_overdue, "total", `${label}.confirmed_overdue`);
+  optDecimalStr(raw.confirmed_overdue, "share_pct", `${label}.confirmed_overdue`);
+  reqNum(raw.due_today, "count", `${label}.due_today`);
+  reqDecimalStr(raw.due_today, "total", `${label}.due_today`);
+  reqNum(raw.not_yet_due, "count", `${label}.not_yet_due`);
+  reqDecimalStr(raw.not_yet_due, "total", `${label}.not_yet_due`);
+  reqNum(raw.due_date_unknown, "count", `${label}.due_date_unknown`);
   reqDecimalStr(raw.due_date_unknown, "total", `${label}.due_date_unknown`);
+  optDecimalStr(raw.due_date_unknown, "share_pct", `${label}.due_date_unknown`);
+
+  for (const bk of AGING_KEYS) {
+    const b = raw.aging_buckets[bk];
+    if (!isRecord(b)) throw new ContractValidationError(`Missing ${label}.aging_buckets.${bk}.`);
+    reqStr(b, "label", `${label}.aging_buckets.${bk}`);
+    reqNum(b, "count", `${label}.aging_buckets.${bk}`);
+    reqDecimalStr(b, "total", `${label}.aging_buckets.${bk}`);
+  }
+  for (const hk of HORIZON_KEYS) {
+    const h = raw.upcoming_horizons[hk];
+    if (!isRecord(h)) throw new ContractValidationError(`Missing ${label}.upcoming_horizons.${hk}.`);
+    reqNum(h, "horizon_days", `${label}.upcoming_horizons.${hk}`);
+    reqNum(h, "count", `${label}.upcoming_horizons.${hk}`);
+    reqDecimalStr(h, "total", `${label}.upcoming_horizons.${hk}`);
+    reqStr(h, "definition", `${label}.upcoming_horizons.${hk}`);
+  }
+  reqNum(raw.concentration, "party_count", `${label}.concentration`);
+  optDecimalStr(raw.concentration, "top_1_share_pct", `${label}.concentration`);
+  optDecimalStr(raw.concentration, "top_3_share_pct", `${label}.concentration`);
+  optDecimalStr(raw.concentration, "top_5_share_pct", `${label}.concentration`);
   if (!Array.isArray(raw.concentration.top_parties) || !Array.isArray(raw.top_overdue)) {
     throw new ContractValidationError(`Invalid ${label} party or overdue list.`);
   }
+  for (const p of raw.concentration.top_parties) {
+    if (!isRecord(p)) throw new ContractValidationError(`Invalid ${label}.concentration.top_parties item.`);
+    reqStr(p, "party", `${label}.top_party`);
+    reqDecimalStr(p, "amount", `${label}.top_party`);
+    optDecimalStr(p, "share_pct", `${label}.top_party`);
+  }
+  for (const ov of raw.top_overdue) {
+    if (!isRecord(ov)) throw new ContractValidationError(`Invalid ${label}.top_overdue item.`);
+    reqStr(ov, "party", `${label}.top_overdue`);
+    reqStr(ov, "bill_no", `${label}.top_overdue`);
+    optStr(ov, "due_date", `${label}.top_overdue`);
+    reqNum(ov, "days_overdue", `${label}.top_overdue`);
+    reqDecimalStr(ov, "amount", `${label}.top_overdue`);
+    reqStr(ov, "source_sheet", `${label}.top_overdue`);
+    reqNum(ov, "source_row", `${label}.top_overdue`);
+  }
   return raw as unknown as SideIntelligence;
+}
+
+export function assertReportIdentity(
+  expectedWorkspaceId: string,
+  expectedUploadId: string,
+  intel: CfoIntelligence,
+): void {
+  if (intel.lineage.workspace_id !== expectedWorkspaceId || intel.lineage.upload_id !== expectedUploadId) {
+    throw new ContractValidationError("Returned financial report lineage does not match requested workspace/upload.");
+  }
 }
 
 export function parseCfoIntelligence(raw: unknown): CfoIntelligence {
   if (
     !isRecord(raw) ||
-    !isRecord(raw.lineage) ||
     !isRecord(raw.data_quality) ||
     !isRecord(raw.cash_and_liquidity) ||
     !isRecord(raw.cash_and_liquidity.horizons) ||
@@ -336,30 +426,76 @@ export function parseCfoIntelligence(raw: unknown): CfoIntelligence {
   ) {
     throw new ContractValidationError("Invalid CFO intelligence payload.");
   }
-  reqStr(raw.lineage, "workspace_id", "intelligence.lineage");
-  reqStr(raw.lineage, "upload_id", "intelligence.lineage");
+  assertLineage(raw.lineage, "intelligence.lineage");
+  reqStr(raw.data_quality, "ar_reconciliation_status", "intelligence.data_quality");
+  reqStr(raw.data_quality, "ap_reconciliation_status", "intelligence.data_quality");
+  reqNum(raw.data_quality, "historical_staleness_days", "intelligence.data_quality");
+  reqNum(raw.data_quality, "current_staleness_days", "intelligence.data_quality");
+  reqBool(raw.data_quality, "is_currently_future_dated_snapshot", "intelligence.data_quality");
+  reqBool(raw.data_quality, "is_historical_eval_override", "intelligence.data_quality");
+  reqStr(raw.data_quality, "reconciliation_note", "intelligence.data_quality");
+  reqStr(raw.data_quality, "unsupported_transactions_note", "intelligence.data_quality");
   reqDecimalStr(raw.cash_and_liquidity, "reported_cash_and_bank", "intelligence.cash");
-  for (const hKey of ["7d", "14d", "30d"] as const) {
+  reqStr(raw.cash_and_liquidity, "disclaimer", "intelligence.cash");
+  for (const hKey of HORIZON_KEYS) {
     const h = raw.cash_and_liquidity.horizons[hKey];
-    if (!isRecord(h)) throw new ContractValidationError(`Missing liquidity horizon ${hKey}.`);
+    if (!isRecord(h) || !isRecord(h.components)) throw new ContractValidationError(`Missing liquidity horizon ${hKey}.`);
+    reqNum(h, "horizon_days", `intelligence.horizons.${hKey}`);
     reqDecimalStr(h, "identified_obligations", `intelligence.horizons.${hKey}`);
+    reqDecimalStr(h.components, "overdue_payables", `intelligence.horizons.${hKey}.components`);
+    reqDecimalStr(h.components, "payables_due_today", `intelligence.horizons.${hKey}.components`);
+    reqDecimalStr(h.components, "future_payables_in_horizon", `intelligence.horizons.${hKey}.components`);
+    reqDecimalStr(h, "scheduled_receivables_in_horizon", `intelligence.horizons.${hKey}`);
+    optDecimalStr(h, "cash_coverage_pct", `intelligence.horizons.${hKey}`);
     reqDecimalStr(h, "indicative_funding_gap", `intelligence.horizons.${hKey}`);
   }
   assertSideIntelligence(raw.receivables, "receivables");
   assertSideIntelligence(raw.payables, "payables");
   reqDecimalStr(raw.working_capital_exposure, "net_trade_exposure", "intelligence.wc");
+  reqBool(raw.fytd_performance, "available", "intelligence.fytd_performance");
+  optDecimalStr(raw.fytd_performance, "income_fytd", "intelligence.fytd_performance");
+  optDecimalStr(raw.fytd_performance, "expense_fytd", "intelligence.fytd_performance");
+  optDecimalStr(raw.fytd_performance, "indicative_surplus_deficit", "intelligence.fytd_performance");
+  optDecimalStr(raw.statutory_exposure, "gst_payable", "intelligence.statutory_exposure");
+  for (const r of raw.risks) {
+    if (!isRecord(r)) throw new ContractValidationError("Invalid risk record.");
+    const sev = reqStr(r, "severity", "intelligence.risk");
+    if (!VALID_SEVERITIES.has(sev)) throw new ContractValidationError(`Invalid risk severity "${sev}".`);
+    reqStr(r, "code", "intelligence.risk");
+    reqStr(r, "explanation", "intelligence.risk");
+  }
+  for (const a of raw.management_actions) {
+    if (!isRecord(a)) throw new ContractValidationError("Invalid management action record.");
+    const prio = reqStr(a, "priority", "intelligence.action");
+    if (!VALID_PRIORITIES.has(prio)) throw new ContractValidationError(`Invalid action priority "${prio}".`);
+    reqStr(a, "code", "intelligence.action");
+    reqStr(a, "action", "intelligence.action");
+  }
   reqStr(raw, "accuracy_disclosure", "intelligence");
   return raw as unknown as CfoIntelligence;
 }
 
 export function parseBusinessBriefResponse(raw: unknown): BusinessBriefResponse {
-  if (!isRecord(raw) || !isRecord(raw.lineage)) {
+  if (!isRecord(raw)) {
     throw new ContractValidationError("Invalid Business Brief response.");
   }
+  const outer = assertLineage(raw.lineage, "brief.lineage");
   reqStr(raw, "format_version", "brief");
   reqStr(raw, "markdown", "brief");
   reqStr(raw, "plain_text", "brief");
   const intelligence = parseCfoIntelligence(raw.intelligence);
+  const inner = intelligence.lineage;
+  // FE-P02: Outer Brief lineage MUST match nested intelligence lineage.
+  if (
+    outer.workspace_id !== inner.workspace_id ||
+    outer.upload_id !== inner.upload_id ||
+    outer.upload_version !== inner.upload_version ||
+    outer.content_sha256 !== inner.content_sha256 ||
+    outer.as_of_date !== inner.as_of_date ||
+    outer.evaluation_date !== inner.evaluation_date
+  ) {
+    throw new ContractValidationError("Business Brief outer lineage does not match nested intelligence lineage.");
+  }
   return {
     lineage: raw.lineage as unknown as BusinessBriefResponse["lineage"],
     format_version: raw.format_version as string,
