@@ -20,6 +20,24 @@ import type {
   WorkspaceRole,
 } from "../types";
 
+export const MAX_WORKBOOK_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const WORKBOOK_TOO_LARGE_MESSAGE =
+  "The selected workbook exceeds the 5 MiB upload limit. Please reduce the file size and try again.";
+
+/**
+ * BA-GAP-01: Pre-flight client-side workbook size check (backend HTTP 413 remains authoritative).
+ * Returns null when valid, or a customer-facing error message when the file exceeds 5 MiB.
+ */
+export function validateWorkbookFileSize(sizeBytes: number): string | null {
+  if (!Number.isFinite(sizeBytes) || sizeBytes < 0) {
+    return "Invalid file size. Please select a valid .xlsx workbook.";
+  }
+  if (sizeBytes > MAX_WORKBOOK_UPLOAD_BYTES) {
+    return WORKBOOK_TOO_LARGE_MESSAGE;
+  }
+  return null;
+}
+
 export class ContractValidationError extends Error {
   constructor(message: string) {
     super(message);

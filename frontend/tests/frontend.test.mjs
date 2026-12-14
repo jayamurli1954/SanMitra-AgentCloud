@@ -15,6 +15,8 @@ import {
 } from "../src/lib/state.ts";
 import {
   ContractValidationError,
+  MAX_WORKBOOK_UPLOAD_BYTES,
+  WORKBOOK_TOO_LARGE_MESSAGE,
   assertReportIdentity,
   parseBusinessBriefResponse,
   parseCfoIntelligence,
@@ -22,6 +24,7 @@ import {
   parseOnboardingStatus,
   parseSessionInfo,
   parseWorkspaceAgentListResponse,
+  validateWorkbookFileSize,
 } from "../src/lib/validators.ts";
 
 function makeSession(sessionId = "s1") {
@@ -425,4 +428,20 @@ test("FE-P02: nested financial validators enforce lineage equality, identity mat
   );
   const badRisk = { ...intel, risks: [{ code: "R1", severity: "critical", observed_value: "0", threshold: "1", explanation: "bad", policy_note: "p" }] };
   assert.throws(() => parseCfoIntelligence(badRisk), ContractValidationError);
+});
+
+test("BA-GAP-01: client-side workbook size validation enforces exact 5 MiB limit", () => {
+  assert.equal(MAX_WORKBOOK_UPLOAD_BYTES, 5 * 1024 * 1024);
+  // Below limit
+  assert.equal(validateWorkbookFileSize(1024), null);
+  assert.equal(validateWorkbookFileSize(MAX_WORKBOOK_UPLOAD_BYTES - 1), null);
+  // Exactly at limit
+  assert.equal(validateWorkbookFileSize(MAX_WORKBOOK_UPLOAD_BYTES), null);
+  // One byte above limit
+  assert.equal(validateWorkbookFileSize(MAX_WORKBOOK_UPLOAD_BYTES + 1), WORKBOOK_TOO_LARGE_MESSAGE);
+  // Oversized selection followed by valid selection recovers cleanly
+  const oversizedResult = validateWorkbookFileSize(MAX_WORKBOOK_UPLOAD_BYTES + 65536);
+  assert.equal(oversizedResult, WORKBOOK_TOO_LARGE_MESSAGE);
+  const validFollowUpResult = validateWorkbookFileSize(4096);
+  assert.equal(validFollowUpResult, null);
 });

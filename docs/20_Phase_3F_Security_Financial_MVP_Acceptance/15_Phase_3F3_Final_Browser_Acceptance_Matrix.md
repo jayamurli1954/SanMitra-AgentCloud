@@ -70,3 +70,33 @@
 ## 4. Open / Residual Production Gates (Unchanged)
 
 All previously preserved production gates remain open for Phase 3F.4 / Phase 3F.5: `SF-P01`–`SF-P04`, `FI-P03`/`C-06`, `PI-R01`/`PI-R02` residuals, `WR-B03`, `WD-07`, `WD-08`, `ED-F01` (multi-operator), `IS-03`–`IS-05`, `SR-07`, `OPS-01`–`OPS-07`, plus the three newly logged minor Phase 3F.3 browser findings (`BA-GAP-01`, `BA-GAP-02`, `BA-GAP-03`).
+
+
+---
+
+## 5. `BA-GAP-01`–`BA-GAP-03` Corrections & Verification (14 December 2026)
+
+All three real-browser findings identified during initial Phase 3F.3 acceptance have been corrected with zero new dependencies, zero DB migrations, and zero additional expenditure:
+
+| ID | Fix Summary | Evidence | Status |
+|---|---|---|---|
+| **BA-GAP-01** | Added `MAX_WORKBOOK_UPLOAD_BYTES = 5 * 1024 * 1024` and `validateWorkbookFileSize()` in `frontend/src/lib/validators.ts`, enforced pre-flight on selection and submission in `UploadWizard` (`frontend/src/components/Modules.tsx`). Backend `HTTP 413` remains authoritative. | Unit test `BA-GAP-01` (`10/10` frontend tests passed). Real browser (`17_ba_gap_01_oversized_client_guard.png`): `oversized_plus_1.xlsx` (`5,242,881` bytes) immediately displayed `"The selected workbook exceeds the 5 MiB upload limit. Please reduce the file size and try again."`, disabled submit button, fired **`0`** `POST .../uploads` requests, and recovered cleanly on follow-up valid file. | **Verified** |
+| **BA-GAP-02** | Added `aria-expanded={mobileMenuOpen}`, `aria-controls="primary-sidebar-nav"`, `Escape` dismiss returning focus to `Menu` toggle (`frontend/src/App.tsx`), and `visibility: hidden` on closed mobile drawer (`frontend/src/style.css`). | Real browser (`360×800`, `18_ba_gap_02_mobile_menu_aria.png`): closed `aria-expanded="false"`, open `aria-expanded="true"`, `Escape` closed drawer and returned focus to `Menu` (`menuHasFocusCount=1`), selecting `Receivables` closed drawer and navigated. | **Verified** |
+| **BA-GAP-03** | Updated `.two-col` to `minmax(0, 1fr)` at `<=1023px`, added `min-width: 0` on `.card`/`.kpi-card`/`.content`/`.brief-doc`/`.topbar-context`, contained `.table-wrap` scrolling, and wrapped `.brief-header` (`frontend/src/style.css`). | Real browser (`19_ba_gap_03_receivables_360_fixed.png`): at `360×800`, `#/receivables` (`344.67px`), `#/payables` (`344.67px`), `#/liquidity` (`344.67px`), `#/history` (`360px`), and `#/brief` (`344.67px`) all fit `<= 360px`. Spot-checks at `768×1024`, `1024×768`, and `1440×900` all `<= viewport`. | **Verified** |
+
+---
+
+## 6. Explicitly Preserved Residual Browser Acceptance Gates (`BA-P01`–`BA-P05`)
+
+| Residual Gate | Cross-Ref | Preserved Requirements (Not Claimed Fully Verified) |
+|---|---|---|
+| **BA-P01** | `BA-F01`, `BA-F02` | Successful workbook upload solely through the actual browser file chooser (sandbox lacked `Buffer`/`read_file` mount for large fixtures), actual template download click, negative upload recovery, timeout (`408`) and overload (`503`) customer-facing UI messages, and browser verification of missing due dates / missing control totals. |
+| **BA-P02** | `BA-F03`, `FE-P01` | Live entitlement revocation, live membership revocation, network failure and two-failure fail-closed concealment, authorized recovery, background/foreground tab transitions, and delayed response / in-flight context switching. The observed `54.97s` session revocation result is a single measured experiment, not a guaranteed maximum. |
+| **BA-P03** | `BA-F04`, `BA-F08`, `FE-P02` | Actual clipboard content inspection, downloaded Markdown byte-level inspection, actual print / print-preview verification, financial & lineage consistency across exports, export blocking following session/entitlement revocation or workspace/snapshot changes, and `RI-MVP-01` advisory safety in actual exported file contents. |
+| **BA-P04** | `BA-F07`, `WR-D02` | Deterministic disconnect during isolated parsing, disconnect before persistence, disconnect during an active database transaction, disconnect after confirmed commit, child process lifecycle, transaction & audit outcomes, semaphore recovery, and deployment-specific reverse-proxy behavior. The close-after-send TCP test does **not** prove mid-transaction cancellation. |
+| **BA-P05** | `BA-F05`, `BA-F06` | Snapshot History pagination beyond one page (`>25`), full keyboard navigation & focus order, accessible status announcements, actual print layout, active-session archived workspace rejection, and comprehensive accessibility review before commercial release. |
+
+### Updated Screenshot Additions (`screenshots_3f3/`, total `19` PNGs)
+- `17_ba_gap_01_oversized_client_guard.png` — `BA-GAP-01` client-side `5 MiB` guard (`0` network POSTs)
+- `18_ba_gap_02_mobile_menu_aria.png` — `BA-GAP-02` mobile drawer (`aria-expanded="true"`, `aria-controls="primary-sidebar-nav"`)
+- `19_ba_gap_03_receivables_360_fixed.png` — `BA-GAP-03` `#/receivables` at `360×800` (`344.67px <= 360px`, contained table scroll)

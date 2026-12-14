@@ -64,3 +64,9 @@ The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://git
 - Draft **PR #32** (`phase3f/browser-customer-acceptance`, unmerged) includes the final Phase 3F.3 browser acceptance matrix at [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md) and `16` archived screenshots (`01`–`16`).
 - Real-browser onboarding, all 9 customer modules, `invalid_zip.xlsx` `422`, `viewer`/`analyst` role enforcement, `Copy`/`Download Markdown`/`Print` Brief exports, `RI-MVP-01` aged-creditors advisory safety, `BA-F03` live post-revocation concealment (`~46s–54.97s`, zero `₹` remaining), and `BA-F07` live TCP socket disconnect checks are documented honestly alongside 3 minor findings (`BA-GAP-01`–`BA-GAP-03`).
 - Additional expenditure: `₹0 / $0`. Phase 3F.4 has **not** commenced.
+
+
+### Phase 3F.3 Closure Update (`BA-GAP-01`–`03` Fixed)
+
+- `BA-GAP-01` (client-side `5 MiB` workbook guard), `BA-GAP-02` (accessible mobile drawer `aria-expanded`/`aria-controls`/`Escape` focus return), and `BA-GAP-03` (`360px` mobile horizontal overflow fix across Receivables/Payables/Liquidity/History/Brief) are all fixed and verified in a real browser (`19` screenshots archived).
+- Residual browser acceptance gates **`BA-P01`–`BA-P05`** remain explicitly open in [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).

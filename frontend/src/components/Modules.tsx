@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, downloadTemplateBlob, uploadFinancialWorkbook } from "../lib/apiClient";
 import { formatInrExact, formatPctExact, reconLabel } from "../lib/format";
+import { validateWorkbookFileSize } from "../lib/validators";
 import type {
   CfoIntelligence,
   FinancialUploadSummary,
@@ -264,6 +265,14 @@ export function UploadWizard({
 
   async function handleUpload() {
     if (!file || !canUpload) return;
+    const sizeErr = validateWorkbookFileSize(file.size);
+    if (sizeErr) {
+      setResult(null);
+      setErr(sizeErr);
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     uploadAbortRef.current?.abort();
     const ctrl = new AbortController();
     uploadAbortRef.current = ctrl;
@@ -340,7 +349,24 @@ export function UploadWizard({
                 id="xlsx-input"
                 type="file"
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  const selected = e.target.files?.[0] ?? null;
+                  setResult(null);
+                  if (!selected) {
+                    setFile(null);
+                    setErr(null);
+                    return;
+                  }
+                  const sizeErr = validateWorkbookFileSize(selected.size);
+                  if (sizeErr) {
+                    setFile(null);
+                    setErr(sizeErr);
+                    if (fileInputRef.current) fileInputRef.current.value = "";
+                    return;
+                  }
+                  setErr(null);
+                  setFile(selected);
+                }}
               />
               {file && (
                 <p className="caption" data-selected-file={file.name}>
