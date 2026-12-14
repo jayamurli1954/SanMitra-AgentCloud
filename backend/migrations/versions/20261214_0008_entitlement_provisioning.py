@@ -324,14 +324,14 @@ def upgrade() -> None:
         """
     )
 
-    # 6. Lock down EXECUTE strictly (zero access for PUBLIC, agentcloud_app, agentcloud_auth_sync).
+    # 6. Lock down EXECUTE strictly (zero access for PUBLIC, agentcloud_app, agentcloud_auth_sync)
+    #    BEFORE transferring ownership to agentcloud_security_definer.
     for sig in (
         "public.ops_list_workspace_entitlements(uuid)",
         "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text)",
         "public.ops_revoke_agent_entitlement(uuid, text, text, text)",
     ):
         op.execute(f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC, agentcloud_app, agentcloud_auth_sync")
-        op.execute(f"ALTER FUNCTION {sig} OWNER TO agentcloud_security_definer")
 
     op.execute(
         """
@@ -347,6 +347,13 @@ def upgrade() -> None:
         $$;
         """
     )
+
+    for sig in (
+        "public.ops_list_workspace_entitlements(uuid)",
+        "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text)",
+        "public.ops_revoke_agent_entitlement(uuid, text, text, text)",
+    ):
+        op.execute(f"ALTER FUNCTION {sig} OWNER TO agentcloud_security_definer")
 
     op.execute("REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer")
 
