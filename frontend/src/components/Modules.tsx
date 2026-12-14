@@ -1,7 +1,7 @@
 /** All 9 customer-facing Phase 3E modules (strictly backend-authoritative, zero JS financial math). */
 
-import { useState } from "react";
-import { downloadTemplateBlob, uploadFinancialWorkbook } from "../lib/apiClient";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, downloadTemplateBlob, uploadFinancialWorkbook } from "../lib/apiClient";
 import { formatInrExact, formatPctExact, reconLabel } from "../lib/format";
 import type {
   CfoIntelligence,
@@ -36,9 +36,11 @@ function KpiCard({
 
 export function ExecutiveDashboard({
   intel,
+  canUpload,
   onNavigate,
 }: {
   intel: CfoIntelligence;
+  canUpload: boolean;
   onNavigate: (r: RouteId) => void;
 }) {
   const lin = intel.lineage;
@@ -56,9 +58,11 @@ export function ExecutiveDashboard({
           </p>
         </div>
         <div className="btn-row">
-          <button type="button" className="btn btn--secondary" onClick={() => onNavigate("upload")}>
-            Upload Snapshot
-          </button>
+          {canUpload && (
+            <button type="button" className="btn btn--secondary" onClick={() => onNavigate("upload")}>
+              Upload Snapshot
+            </button>
+          )}
           <button type="button" className="btn btn--primary" onClick={() => onNavigate("brief")}>
             Open Business Brief
           </button>
@@ -69,6 +73,12 @@ export function ExecutiveDashboard({
         <div className="banner banner--info" role="status">
           Historical evaluation override active (selected {lin.evaluation_date}). Current staleness vs UTC{" "}
           {lin.utc_current_date}: {dq.current_staleness_days} day(s).
+        </div>
+      )}
+
+      {dq.is_currently_future_dated_snapshot && (
+        <div className="banner banner--warning" role="status">
+          Future-dated snapshot: Reporting date {lin.as_of_date} is ahead of current UTC date {lin.utc_current_date}.
         </div>
       )}
 
@@ -160,29 +170,75 @@ export function ExecutiveDashboard({
   );
 }
 
+/**
+ * FE-F01: Scoped to session + workspace + role + entitlement.
+ * Parent must also pass `key={contextKey}` AND this component clears local File/input/result state
+ * and aborts pending requests whenever contextKey changes or unmounts.
+ */
 export function UploadWizard({
+  contextKey,
   token,
   workspaceId,
+  workspaceName,
   role,
+  entitled,
   onUploaded,
   onOpenReport,
+  onAuthFailure,
 }: {
+  contextKey: string;
   token: string;
   workspaceId: string;
+  workspaceName: string;
   role: WorkspaceRole;
-  onUploaded: () => void;
-  onOpenReport: (uploadId: string) => void;
+  entitled: boolean;
+  onUploaded: (expectedContextKey: string) => void;
+  onOpenReport: (uploadId: string, expectedContextKey: string) => void;
+  onAuthFailure: (err: ApiError, scope: "financial_list") => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [result, setResult] = useState<{ status: number; summary: FinancialUploadSummary } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const canUpload = role === "owner" || role === "admin" || role === "analyst";
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const templateAbortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
+  const activeContextRef = useRef(contextKey);
+  activeContextRef.current = contextKey;
+
+  const canUpload = entitled && (role === "owner" || role === "admin" || role === "analyst");
+
+  useEffect(() => {
+    // Hard reset all local state and abort in-flight browser requests on context change or unmount.
+    setFile(null);
+    setResult(null);
+    setErr(null);
+    setUploading(false);
+    setDownloading(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    return () => {
+      reqSeqRef.current += 1;
+      uploadAbortRef.current?.abort();
+      templateAbortRef.current?.abort();
+    };
+  }, [contextKey]);
 
   async function handleDownloadTemplate() {
+    if (!entitled) return;
+    templateAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    templateAbortRef.current = ctrl;
+    const capturedContext = contextKey;
+    const reqId = ++reqSeqRef.current;
+
     setErr(null);
+    setDownloading(true);
     try {
-      const blob = await downloadTemplateBlob(token, workspaceId);
+      const blob = await downloadTemplateBlob(token, workspaceId, ctrl.signal);
+      if (activeContextRef.current !== capturedContext || reqId !== reqSeqRef.current) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -192,30 +248,62 @@ export function UploadWizard({
       a.remove();
       URL.revokeObjectURL(url);
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (activeContextRef.current !== capturedContext || reqId !== reqSeqRef.current) return;
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+        onAuthFailure(e, "financial_list");
+        return;
+      }
       setErr(e instanceof Error ? e.message : "Failed to download template.");
+    } finally {
+      if (activeContextRef.current === capturedContext && reqId === reqSeqRef.current) {
+        setDownloading(false);
+      }
     }
   }
 
   async function handleUpload() {
-    if (!file) return;
+    if (!file || !canUpload) return;
+    uploadAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    uploadAbortRef.current = ctrl;
+    const capturedContext = contextKey;
+    const capturedFile = file;
+    const reqId = ++reqSeqRef.current;
+
     setErr(null);
     setResult(null);
     setUploading(true);
     try {
-      const res = await uploadFinancialWorkbook(token, workspaceId, file);
+      const res = await uploadFinancialWorkbook(token, workspaceId, capturedFile, ctrl.signal);
+      if (activeContextRef.current !== capturedContext || reqId !== reqSeqRef.current) return;
       setResult(res);
-      onUploaded();
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      onUploaded(capturedContext);
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (activeContextRef.current !== capturedContext || reqId !== reqSeqRef.current) return;
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+        setFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        onAuthFailure(e, "financial_list");
+        return;
+      }
       setErr(e instanceof Error ? e.message : "Upload failed.");
     } finally {
-      setUploading(false);
+      if (activeContextRef.current === capturedContext && reqId === reqSeqRef.current) {
+        setUploading(false);
+      }
     }
   }
 
   return (
-    <div>
+    <div data-upload-workspace={workspaceId}>
       <h2 className="page-title">Financial Upload Wizard</h2>
-      <p className="page-sub">Submit a values-only INR .xlsx snapshot (max 5 MiB). Raw workbooks are not retained after validation.</p>
+      <p className="page-sub">
+        Workspace: <strong>{workspaceName}</strong> &middot; Submit a values-only INR .xlsx snapshot (max 5 MiB). Raw workbooks are not retained after validation.
+      </p>
 
       <div className="two-col">
         <div className="card">
@@ -227,28 +315,38 @@ export function UploadWizard({
             <li>Credit notes, advances, overpayments, and overdrafts are explicitly rejected in MVP</li>
             <li>Blank due dates are classified as <strong>Due Date Unknown</strong> (not overdue)</li>
           </ul>
-          <button type="button" className="btn btn--secondary" onClick={handleDownloadTemplate}>
-            Download Values-Only Template (.xlsx)
+          <button type="button" className="btn btn--secondary" disabled={!entitled || downloading} onClick={handleDownloadTemplate}>
+            {downloading ? "Downloading Template\u2026" : "Download Values-Only Template (.xlsx)"}
           </button>
         </div>
 
         <div className="card">
           <h3 className="card-title">Step 2: Upload &amp; Validate</h3>
-          {!canUpload ? (
+          {!entitled ? (
+            <div className="banner banner--warning">
+              CFO Agent entitlement is pending or revoked for this workspace. Financial upload is disabled.
+            </div>
+          ) : !canUpload ? (
             <div className="banner banner--info">
               Your role ({role}) is read-only. Ask an owner, admin, or analyst to upload financial snapshots.
             </div>
           ) : (
             <>
               <label className="field-label" htmlFor="xlsx-input">
-                Select .xlsx file (max 5 MiB)
+                Select .xlsx file for {workspaceName} (max 5 MiB)
               </label>
               <input
+                ref={fileInputRef}
                 id="xlsx-input"
                 type="file"
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
+              {file && (
+                <p className="caption" data-selected-file={file.name}>
+                  Selected: <strong>{file.name}</strong> ({file.size.toLocaleString("en-IN")} bytes)
+                </p>
+              )}
               <div className="btn-row" style={{ marginTop: 14 }}>
                 <button
                   type="button"
@@ -261,7 +359,7 @@ export function UploadWizard({
               </div>
               {uploading && (
                 <p className="caption" role="status" aria-live="polite">
-                  Upload in progress (indeterminate). Do not close this tab.
+                  Upload in progress (indeterminate). Switching workspaces cancels the browser request, though the server may still finish processing a request already received.
                 </p>
               )}
             </>
@@ -312,7 +410,7 @@ export function UploadWizard({
               type="button"
               className="btn btn--primary"
               style={{ marginTop: 12 }}
-              onClick={() => onOpenReport(result.summary.upload_id)}
+              onClick={() => onOpenReport(result.summary.upload_id, contextKey)}
             >
               Open CFO Intelligence for v{result.summary.version_number}
             </button>
@@ -325,62 +423,102 @@ export function UploadWizard({
 
 export function SnapshotHistory({
   uploads,
+  total,
+  offset,
+  pageSize,
   activeUploadId,
   onSelect,
+  onPageChange,
 }: {
   uploads: FinancialUploadSummary[];
+  total: number;
+  offset: number;
+  pageSize: number;
   activeUploadId: string | null;
   onSelect: (uploadId: string) => void;
+  onPageChange: (nextOffset: number) => void;
 }) {
+  const start = total === 0 ? 0 : offset + 1;
+  const end = Math.min(offset + uploads.length, total);
+  const hasPrev = offset > 0;
+  const hasNext = offset + uploads.length < total;
+
   return (
     <div>
       <h2 className="page-title">Snapshot History</h2>
-      <p className="page-sub">Explicitly choose one accepted, report-eligible upload. Snapshots are never silently combined.</p>
+      <p className="page-sub">
+        Explicitly choose one accepted, report-eligible upload. Snapshots are never silently combined. Latest uploaded version is not necessarily the latest financial reporting date.
+      </p>
       <div className="card">
         {uploads.length === 0 ? (
           <p className="empty-inline">No uploads found in this workspace yet.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="fin-table">
-              <thead>
-                <tr>
-                  <th>Version</th>
-                  <th>Company</th>
-                  <th>As Of Date</th>
-                  <th>Status</th>
-                  <th>AR / AP Recon</th>
-                  <th>Eligible</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {uploads.map((u) => (
-                  <tr key={u.upload_id} className={u.upload_id === activeUploadId ? "row-active" : undefined}>
-                    <td>v{u.version_number}</td>
-                    <td>{u.company_name ?? u.sanitized_filename}</td>
-                    <td>{u.as_of_date ?? "\u2014"}</td>
-                    <td>
-                      <span className={`badge badge--${u.status === "accepted" ? "low" : "high"}`}>
-                        {u.status}
-                      </span>
-                    </td>
-                    <td>{reconLabel(u.ar_reconciliation_status)} / {reconLabel(u.ap_reconciliation_status)}</td>
-                    <td>{u.report_eligible ? "Yes" : "No"}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn--secondary btn--sm"
-                        disabled={!u.report_eligible || u.status !== "accepted"}
-                        onClick={() => onSelect(u.upload_id)}
-                      >
-                        {u.upload_id === activeUploadId ? "Selected" : "Open"}
-                      </button>
-                    </td>
+          <>
+            <div className="table-wrap">
+              <table className="fin-table">
+                <thead>
+                  <tr>
+                    <th>Version</th>
+                    <th>Company</th>
+                    <th>As Of Date</th>
+                    <th>Status</th>
+                    <th>AR / AP Recon</th>
+                    <th>Eligible</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {uploads.map((u) => (
+                    <tr key={u.upload_id} className={u.upload_id === activeUploadId ? "row-active" : undefined}>
+                      <td>v{u.version_number}</td>
+                      <td>{u.company_name ?? u.sanitized_filename}</td>
+                      <td>{u.as_of_date ?? "\u2014"}</td>
+                      <td>
+                        <span className={`badge badge--${u.status === "accepted" ? "low" : "high"}`}>
+                          {u.status}
+                        </span>
+                      </td>
+                      <td>{reconLabel(u.ar_reconciliation_status)} / {reconLabel(u.ap_reconciliation_status)}</td>
+                      <td>{u.report_eligible ? "Yes" : "No"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn--secondary btn--sm"
+                          disabled={!u.report_eligible || u.status !== "accepted"}
+                          onClick={() => onSelect(u.upload_id)}
+                        >
+                          {u.upload_id === activeUploadId ? "Selected" : "Open"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="toolbar" style={{ marginTop: 12, marginBottom: 0 }}>
+              <span className="caption">
+                Showing {start}&ndash;{end} of {total} snapshot(s)
+              </span>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  disabled={!hasPrev}
+                  onClick={() => onPageChange(Math.max(0, offset - pageSize))}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm"
+                  disabled={!hasNext}
+                  onClick={() => onPageChange(offset + pageSize)}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -525,6 +663,7 @@ export function SettingsView({
   role,
   workspaceName,
   members,
+  membersTotal,
   agents,
   onLogout,
 }: {
@@ -532,9 +671,15 @@ export function SettingsView({
   role: WorkspaceRole;
   workspaceName: string;
   members: WorkspaceMember[];
+  membersTotal: number;
   agents: WorkspaceAgentStatus[];
   onLogout: () => void;
 }) {
+  const cfo = agents.find((a) => a.agent_key === "cfo_agent");
+  const ingestionAuthorized = Boolean(cfo?.entitled && (role === "owner" || role === "admin" || role === "analyst"));
+  const reportingAuthorized = Boolean(cfo?.entitled && cfo?.can_view_reports);
+  const autonomousAvailable = Boolean(cfo?.execution_engine_available);
+
   return (
     <div>
       <div className="toolbar">
@@ -548,11 +693,24 @@ export function SettingsView({
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3 className="card-title">Platform Availability</h3>
+        <h3 className="card-title">Workspace Capability Status (Authoritative)</h3>
         <ul className="brief-list">
-          <li>Financial Workbook Ingestion: <span className="badge badge--low">Available</span></li>
-          <li>Deterministic CFO Reporting &amp; Business Brief: <span className="badge badge--low">Available</span></li>
-          <li>Autonomous CFO Agent Execution: <span className="badge badge--info">Not yet available</span></li>
+          <li>
+            Financial Workbook Ingestion:{" "}
+            <span className={`badge badge--${ingestionAuthorized ? "low" : cfo?.entitled ? "info" : "medium"}`}>
+              {ingestionAuthorized ? "Authorized" : cfo?.entitled ? "Read-only role" : "Pending entitlement"}
+            </span>
+          </li>
+          <li>
+            Deterministic CFO Reporting &amp; Business Brief:{" "}
+            <span className={`badge badge--${reportingAuthorized ? "low" : "medium"}`}>
+              {reportingAuthorized ? "Authorized" : "Pending entitlement"}
+            </span>
+          </li>
+          <li>
+            Autonomous CFO Agent Execution:{" "}
+            <span className="badge badge--info">{autonomousAvailable ? "Available" : "Not yet available"}</span>
+          </li>
         </ul>
       </div>
 
@@ -569,7 +727,10 @@ export function SettingsView({
                   <span className={`badge badge--${a.entitled ? "low" : "medium"}`}>
                     {a.entitled ? `Entitled (${a.entitlement_status ?? "active"})` : "Not entitled"}
                   </span>
-                  <p className="caption">Read reports: {a.can_view_reports ? "Yes" : "No"} &middot; Autonomous execution: {a.execution_engine_available ? "Yes" : "Not yet available"}</p>
+                  <p className="caption">
+                    Read reports: {a.can_view_reports ? "Yes" : "No"} &middot; Autonomous execution:{" "}
+                    {a.execution_engine_available ? "Available" : "Not yet available"}
+                  </p>
                 </li>
               ))}
             </ul>
@@ -598,6 +759,9 @@ export function SettingsView({
               </tbody>
             </table>
           </div>
+          {membersTotal > members.length && (
+            <p className="caption">Showing {members.length} of {membersTotal} member(s).</p>
+          )}
         </div>
       </div>
     </div>

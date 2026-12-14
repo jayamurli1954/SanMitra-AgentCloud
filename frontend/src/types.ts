@@ -1,4 +1,4 @@
-/** Exact TypeScript contracts matching SanMitra AgentCloud backend APIs. */
+/** Exact TypeScript contracts matching SanMitra AgentCloud backend Pydantic schemas (FE-F05). */
 
 export type WorkspaceRole = "owner" | "admin" | "analyst" | "viewer";
 
@@ -13,6 +13,15 @@ export type RouteId =
   | "brief"
   | "settings";
 
+export type CustomerAccessState =
+  | "unauthenticated"
+  | "workspace_required"
+  | "pending_entitlement"
+  | "entitled_ready"
+  | "access_revoked"
+  | "session_expired"
+  | "service_unavailable";
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -21,32 +30,63 @@ export interface AuthUser {
   email_verified: boolean;
 }
 
-export interface SessionInfo {
+export interface AuthSessionDetails {
   session_id: string;
-  user: AuthUser;
+  provider_session_id: string;
+  status: string;
+  authenticated_at: string;
+  expires_at: string;
 }
 
-export interface WorkspaceSummary {
+/** Matches backend AuthSessionEstablishmentResponse (POST /api/v1/auth/session). */
+export interface SessionInfo {
+  user: AuthUser;
+  session: AuthSessionDetails;
+}
+
+/** Matches backend OnboardingAgentSummary. */
+export interface OnboardingAgentSummary {
+  agent_key: string;
+  display_name: string;
+  catalogue_status: string;
+  entitled: boolean;
+  entitlement_status: string | null;
+  execution_permitted: boolean;
+  execution_engine_available: boolean;
+  can_execute: boolean;
+}
+
+/** Matches backend OnboardingWorkspaceSummary. */
+export interface OnboardingWorkspaceSummary {
   id: string;
   name: string;
   slug: string;
-  status: string;
-  my_role?: WorkspaceRole;
+  country_code: string;
+  base_currency: string;
+  timezone: string;
+  locale: string;
+  fy_start_month: number;
+  my_role: WorkspaceRole;
+  created_at: string;
+  agents: OnboardingAgentSummary[];
 }
 
-export interface OnboardingWorkspaceItem {
+/** Derived convenience view of an onboarding workspace for the UI. */
+export interface OnboardingWorkspaceItem extends OnboardingWorkspaceSummary {
   workspace_id: string;
-  name: string;
-  slug: string;
   role: WorkspaceRole;
   cfo_agent_entitled: boolean;
   cfo_execution_engine_available: boolean;
 }
 
+/** Matches backend OnboardingStatusResponse (GET /api/v1/onboarding/status). */
 export interface OnboardingStatus {
   stage: "workspace_required" | "pending_entitlement" | "ready_for_agent_setup";
-  workspaces: OnboardingWorkspaceItem[];
+  has_active_workspace: boolean;
+  has_entitled_agent: boolean;
+  onboarding_complete: boolean;
   cfo_execution_engine_available: boolean;
+  workspaces: OnboardingWorkspaceItem[];
 }
 
 export interface ValidationIssue {
@@ -243,6 +283,7 @@ export interface BusinessBriefResponse {
   plain_text: string;
 }
 
+/** Matches backend MemberResponse. */
 export interface WorkspaceMember {
   id: string;
   user_id: string;
@@ -250,16 +291,36 @@ export interface WorkspaceMember {
   status: string;
   display_name: string | null;
   email: string | null;
+  joined_at: string;
+  updated_at: string;
 }
 
+/** Matches backend MemberListResponse. */
+export interface WorkspaceMemberListResponse {
+  items: WorkspaceMember[];
+  total: number;
+}
+
+/** Matches backend WorkspaceAgentItem. */
 export interface WorkspaceAgentStatus {
+  agent_id: string;
   agent_key: string;
   display_name: string;
+  description: string;
+  catalogue_status: string;
   entitled: boolean;
   execution_permitted: boolean;
   execution_engine_available: boolean;
   can_execute: boolean;
   can_view_reports: boolean;
   entitlement_status: string | null;
+  valid_from: string | null;
   valid_until: string | null;
+}
+
+/** Matches backend WorkspaceAgentListResponse. */
+export interface WorkspaceAgentListResponse {
+  workspace_id: string;
+  my_role: string;
+  items: WorkspaceAgentStatus[];
 }

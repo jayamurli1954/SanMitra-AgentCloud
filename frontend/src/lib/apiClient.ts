@@ -1,5 +1,6 @@
 /**
- * Typed fetch API client with no-store caching, AbortController support, and memory-only Bearer token (FE-04/FE-05).
+ * Typed fetch API client with runtime response validation, no-store caching,
+ * AbortController support, and memory-only Bearer token (FE-04/FE-05/FE-F05).
  */
 
 import type {
@@ -9,9 +10,20 @@ import type {
   FinancialUploadSummary,
   OnboardingStatus,
   SessionInfo,
-  WorkspaceAgentStatus,
-  WorkspaceMember,
+  WorkspaceAgentListResponse,
+  WorkspaceMemberListResponse,
 } from "../types";
+import {
+  parseBusinessBriefResponse,
+  parseCfoIntelligence,
+  parseMemberListResponse,
+  parseOnboardingStatus,
+  parseSessionInfo,
+  parseUploadListResponse,
+  parseUploadSummary,
+  parseWorkspaceAgentListResponse,
+  parseWorkspaceCreateResponse,
+} from "./validators";
 
 export class ApiError extends Error {
   status: number;
@@ -26,7 +38,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(
+async function requestJson(
   path: string,
   options: {
     method?: string;
@@ -35,7 +47,7 @@ async function requestJson<T>(
     headers?: Record<string, string>;
     signal?: AbortSignal;
   },
-): Promise<{ status: number; data: T }> {
+): Promise<{ status: number; data: unknown }> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${options.token}`,
     ...options.headers,
@@ -60,64 +72,71 @@ async function requestJson<T>(
         : `Request failed (HTTP ${response.status})`;
     throw new ApiError(response.status, detail, parsed);
   }
-  return { status: response.status, data: parsed as T };
+  if (parsed === null) {
+    throw new ApiError(response.status, "Server returned an empty or non-JSON response.");
+  }
+  return { status: response.status, data: parsed };
 }
 
 export async function createOrVerifySession(token: string, signal?: AbortSignal): Promise<SessionInfo> {
-  const res = await requestJson<SessionInfo>("/api/v1/auth/session", {
-    method: "POST",
-    token,
-    signal,
-  });
-  return res.data;
+  const res = await requestJson("/api/v1/auth/session", { method: "POST", token, signal });
+  return parseSessionInfo(res.data);
 }
 
-export async function logoutSession(token: string): Promise<void> {
+export async function logoutSession(token: string): Promise<{ ok: boolean }> {
   try {
-    await requestJson<unknown>("/api/v1/auth/logout", { method: "POST", token });
+    await requestJson("/api/v1/auth/logout", { method: "POST", token });
+    return { ok: true };
   } catch {
-    // Clear local state regardless of network failure.
+    // Local session state is cleared unconditionally regardless of server logout failure.
+    return { ok: false };
   }
 }
 
 export async function fetchOnboardingStatus(token: string, signal?: AbortSignal): Promise<OnboardingStatus> {
-  const res = await requestJson<OnboardingStatus>("/api/v1/onboarding/status", { token, signal });
-  return res.data;
+  const res = await requestJson("/api/v1/onboarding/status", { token, signal });
+  return parseOnboardingStatus(res.data);
 }
 
 export async function createOnboardingWorkspace(
   token: string,
   name: string,
   slug: string,
-): Promise<{ workspace_id: string }> {
-  const res = await requestJson<{ workspace: { id: string } }>("/api/v1/onboarding/workspace", {
+  signal?: AbortSignal,
+): Promise<{ workspace_id: string; created: boolean }> {
+  const res = await requestJson("/api/v1/onboarding/workspace", {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, slug }),
+    signal,
   });
-  return { workspace_id: res.data.workspace.id };
+  return parseWorkspaceCreateResponse(res.data);
 }
 
 export async function fetchUploads(
   token: string,
   workspaceId: string,
-  signal?: AbortSignal,
+  options?: { limit?: number; offset?: number; signal?: AbortSignal },
 ): Promise<FinancialUploadListResponse> {
-  const res = await requestJson<FinancialUploadListResponse>(
-    `/api/v1/workspaces/${workspaceId}/financial-ingestion/uploads?limit=100`,
-    { token, signal },
+  const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
+  const offset = Math.max(options?.offset ?? 0, 0);
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/financial-ingestion/uploads?limit=${limit}&offset=${offset}`,
+    { token, signal: options?.signal },
   );
-  return res.data;
+  return parseUploadListResponse(res.data);
 }
 
 export async function downloadTemplateBlob(
   token: string,
   workspaceId: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const response = await fetch(`/api/v1/workspaces/${workspaceId}/financial-ingestion/template`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
+    signal,
   });
   if (!response.ok) {
     throw new ApiError(response.status, `Template download failed (HTTP ${response.status})`);
@@ -149,13 +168,19 @@ export async function uploadFinancialWorkbook(
     parsed = null;
   }
   // Backend returns 201 (accepted), 200 (idempotent duplicate), or 422 (persisted rejected FinancialUploadSummary).
-  if (response.status === 200 || response.status === 201 || (response.status === 422 && parsed && typeof parsed === "object" && "upload_id" in parsed)) {
-    return { status: response.status, summary: parsed as FinancialUploadSummary };
+  if (
+    response.status === 200 ||
+    response.status === 201 ||
+    (response.status === 422 && parsed && typeof parsed === "object" && "upload_id" in parsed)
+  ) {
+    return { status: response.status, summary: parseUploadSummary(parsed) };
   }
   const detail =
     parsed && typeof parsed === "object" && "detail" in parsed && typeof (parsed as { detail: unknown }).detail === "string"
       ? (parsed as { detail: string }).detail
-      : `Upload failed (HTTP ${response.status})`;
+      : response.status === 413
+        ? "Uploaded workbook exceeds the 5 MiB limit."
+        : `Upload failed (HTTP ${response.status})`;
   throw new ApiError(response.status, detail, parsed);
 }
 
@@ -165,11 +190,11 @@ export async function fetchCfoIntelligence(
   uploadId: string,
   signal?: AbortSignal,
 ): Promise<CfoIntelligence> {
-  const res = await requestJson<CfoIntelligence>(
+  const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/intelligence`,
     { token, signal },
   );
-  return res.data;
+  return parseCfoIntelligence(res.data);
 }
 
 export async function fetchBusinessBrief(
@@ -178,33 +203,30 @@ export async function fetchBusinessBrief(
   uploadId: string,
   signal?: AbortSignal,
 ): Promise<BusinessBriefResponse> {
-  const res = await requestJson<BusinessBriefResponse>(
+  const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/business-brief`,
     { token, signal },
   );
-  return res.data;
+  return parseBusinessBriefResponse(res.data);
 }
 
 export async function fetchWorkspaceMembers(
   token: string,
   workspaceId: string,
   signal?: AbortSignal,
-): Promise<WorkspaceMember[]> {
-  const res = await requestJson<{ members: WorkspaceMember[] }>(
+): Promise<WorkspaceMemberListResponse> {
+  const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/members?limit=100`,
     { token, signal },
   );
-  return res.data.members;
+  return parseMemberListResponse(res.data);
 }
 
 export async function fetchWorkspaceAgents(
   token: string,
   workspaceId: string,
   signal?: AbortSignal,
-): Promise<WorkspaceAgentStatus[]> {
-  const res = await requestJson<{ agents: WorkspaceAgentStatus[] }>(
-    `/api/v1/workspaces/${workspaceId}/agents`,
-    { token, signal },
-  );
-  return res.data.agents;
+): Promise<WorkspaceAgentListResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/agents`, { token, signal });
+  return parseWorkspaceAgentListResponse(res.data);
 }
