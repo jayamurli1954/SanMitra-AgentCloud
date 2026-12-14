@@ -74,3 +74,24 @@ Phase 3D (CFO Intelligence & Business Brief) should consume only `status='accept
 ### Test Warning Disposition
 - **Resolved:** `StarletteDeprecationWarning: 'HTTP_422_UNPROCESSABLE_ENTITY'` — migrated to `status.HTTP_422_UNPROCESSABLE_CONTENT`.
 - **Expected test fixture warning:** `UserWarning: Duplicate name: 'xl/workbook.xml'` from `zipfile.py` inside `test_c04_malicious_and_malformed_workbooks_rejected` (intentionally constructs a duplicate-member ZIP fixture to verify rejection).
+
+
+---
+
+## 6. Residual Financial Security & Acceptance Gates (`FI-P01`–`FI-P03`)
+
+Per independent review disposition, **`FI-R09`** and **`FI-R10`** are **not** claimed as exhaustively closed. The following residual gates are preserved as mandatory **Phase 3F** acceptance requirements prior to real customer financial data processing:
+
+- **`FI-P01` (Workbook resource protection — Phase 3F):**
+  - Actual hard processing timeout or independently demonstrated equivalent resource isolation (cooperative monotonic deadline checking is **not** a proven hard process timeout).
+  - Bounded concurrent workbook processing, request-body upload timeout/resource protection.
+  - Exhaustive tests for expanded ZIP size, compression ratio, entry count, sheet count, aggregate cell budget, malformed dimensions, and resource cleanup following cancellation, timeout, and failure.
+- **`FI-P02` (Financial migration & authorization acceptance — Phase 3F):**
+  - Exact affected security catalogue restoration across `0008 → 0009 → 0008 → 0009` (tables, column grants, RLS policies, function ownership, `SECURITY DEFINER`, `search_path`, `EXECUTE`, schema privileges).
+  - Unchanged database state verification following refused downgrade.
+  - Deterministic authorization-change tests *during* workbook parsing (membership revocation, entitlement revocation, user suspension, workspace archival, session expiry).
+  - Financial read authorization across all applicable roles and revoked access states; mandatory audit rollback across all three financial tables; additional direct SQL invariant tests (malformed payloads, nonfinite values, date consistency, precision boundaries).
+  - Preserves trusted-parser and `WR-B03` DB runtime credential boundaries.
+- **`FI-P03` (Dependency & production financial acceptance):**
+  - Fresh `pip-audit` executed on final lockfile; zero known vulnerabilities.
+  - Preserves `C-06` (synthetic tests are not production financial validation), financial retention/deletion policy, and all platform/auth/commercial/deployment gates. No real customer financial data may be processed until applicable gates close.
