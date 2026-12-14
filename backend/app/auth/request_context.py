@@ -30,20 +30,29 @@ class AuthenticatedContext:
 
 def verify_auth_database_compatibility(app_engine: Engine) -> None:
     """
-    Fail-closed compatibility gate verifying required migration 0004 security contracts
-    are installed and the legacy unguarded 3-arg logout-all overload is absent (EI-R06).
+    Fail-closed compatibility gate verifying all required migration 0003-0006 security
+    contracts are installed, executable by `agentcloud_app`, and that the legacy unguarded
+    3-arg logout-all overload is absent (EI-R06 / F-A05).
     """
+    required_funcs = (
+        "public.register_auth_session(text,text,text,timestamptz,integer)",
+        "public.resolve_active_session(text,text,text)",
+        "public.revoke_auth_session(text,text,text,text,timestamptz)",
+        "public.revoke_all_user_sessions(text,text,text,timestamptz,text)",
+        "public.record_auth_audit_event(uuid,text,text,text,uuid,text,jsonb)",
+    )
     with Session(app_engine) as session:
         try:
             _verify_session_runtime_role_on_session(session)
-            has_audit = session.execute(
-                text(
-                    "SELECT pg_catalog.has_function_privilege("
-                    "current_user, "
-                    "'public.record_auth_audit_event(uuid,text,text,text,uuid,text,jsonb)', "
-                    "'EXECUTE')"
-                )
-            ).scalar_one()
+            missing_exec: list[str] = []
+            for sig in required_funcs:
+                has_exec = session.execute(
+                    text(
+                        "SELECT pg_catalog.has_function_privilege(current_user, :sig, 'EXECUTE')"
+                    ).bindparams(sig=sig)
+                ).scalar_one()
+                if not has_exec:
+                    missing_exec.append(sig)
             has_legacy_logout_all = session.execute(
                 text(
                     """
@@ -58,15 +67,32 @@ def verify_auth_database_compatibility(app_engine: Engine) -> None:
                     """
                 )
             ).scalar_one()
+            has_0006_contract = session.execute(
+                text(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_proc AS p
+                        JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                        WHERE n.nspname = 'public'
+                          AND p.proname = 'record_auth_audit_event'
+                          AND p.pronargs = 7
+                          AND p.prosrc LIKE '%MISSING_REQUIRED_AUTH_AUDIT_METADATA%'
+                    )
+                    """
+                )
+            ).scalar_one()
             session.rollback()
         except (DBAPIError, AuthConfigurationError) as exc:
             session.rollback()
             raise AuthConfigurationError("Authentication database compatibility check failed.") from exc
 
-    if not has_audit:
-        raise AuthConfigurationError("Missing required record_auth_audit_event() function.")
+    if missing_exec:
+        raise AuthConfigurationError(f"Missing required executable security functions: {missing_exec}")
     if has_legacy_logout_all:
         raise AuthConfigurationError("Legacy unguarded 3-arg revoke_all_user_sessions() detected.")
+    if not has_0006_contract:
+        raise AuthConfigurationError("record_auth_audit_event() is missing migration 20261214_0006 contract.")
 
 
 def get_app_engine(request: Request) -> Engine:
