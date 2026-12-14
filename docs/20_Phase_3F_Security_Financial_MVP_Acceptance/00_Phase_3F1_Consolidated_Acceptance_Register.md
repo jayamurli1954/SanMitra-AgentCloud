@@ -1,0 +1,36 @@
+# Phase 3F.1 — Consolidated Acceptance Register
+
+**Branch:** `phase3f/security-financial-mvp-acceptance`  
+**Base (`main`):** `64e60faba9a6265726b8f6c18e41b3f7f63e5519` (PR #30, Phase 3E merged)  
+**Database Revision:** `20261214_0009` (`9` `FORCE RLS` tables)  
+**Status:** **Phase 3F.1 planning only** — no Phase 3F.2 code, migrations, dependencies, or deployment authorized.
+
+> No gate below may be silently removed, downgraded, or marked closed without primary execution evidence.
+
+## Master Open Gate Inventory
+
+| Gate | Origin | Original Requirement | Current Implementation / Evidence | Missing Evidence / Required Action | Blocks | Approval Needed? |
+|---|---|---|---|---|---|---|
+| **FE-P01** | Phase 3E | Bounded periodic authz revalidation while financial reports remain visible; immediate cleanup on revocation; network-interruption safety; export revalidation; max detection interval documented | `15s` cooldown on focus/nav only (`App.tsx`); `onBeforeExport` hook present | Add bounded periodic interval timer (e.g., `60s` while report visible & tab active), document max detection window, test revocation/offline/stale races | Pilot & Launch | No (Phase 3F.2) |
+| **FE-P02** | Phase 3E | Complete runtime validation of all nested financial structures, lineage equality, requested vs returned `upload_id`, post-revalidation export context | Partial validators in `frontend/src/lib/validators.ts` | Validate aging buckets, concentration, risks, actions, horizons, outer vs nested Brief lineage, upload ID match, fail-closed tests | Pilot & Launch | No (Phase 3F.2) |
+| **FE-P03** | Phase 3E | Complete browser matrix: rejected/duplicate/oversized uploads, workspace switch during upload, logout during requests, revocation, viewer restrictions, Copy/MD/Print, `360/768/1024/1440px`, a11y, prod dev-token lockout | 1 happy-path real-browser journey at `1440×900` + 6 screenshots + `8/8` Node tests | Execute full negative/concurrency/export/responsive/a11y matrix & prod-build auth-gate verification | Synthetic MVP / Pilot / Launch | Only if installing Playwright |
+| **FE-R07 / FE-R08** | Phase 3E.1 | Automated browser E2E security regression & multi-viewport visual evidence | Deferred from Phase 3E | Covered by `FE-P03` | Pilot & Launch | Only if new test dep |
+| **DI-P01** | Phase 3D | Unified final authorization snapshot (single DB statement), mandatory server-derived `session_ref`, deterministic revocation-race tests | Separate SQL checks; optional `session_ref` param in internal service | Make `session_ref` mandatory, unify final authz check in 1 SQL query, add deterministic race tests | Pilot & Launch | No (Phase 3F.2) |
+| **DI-P02** | Phase 3D | Extreme-value Decimal, risk-threshold boundary, multi-snapshot & remaining financial traceability tests | Partial coverage in `test_cfo_intelligence_3d.py` | Add max Decimal, exact boundary ratios, multi-snapshot isolation assertions | Pilot & Launch | No (Phase 3F.2) |
+| **DI-P03** | Phase 3D | Browser E2E safety verification for CFO intelligence & Business Brief | Preserved pending `FE-P03` | Close only after `FE-P03` completes | Pilot & Launch | No (Phase 3F.3) |
+| **FI-P01** | Phase 3C | Hard parser termination / process-level timeout, concurrent ingestion limits & cancellation cleanup | Cooperative limits & streaming `5 MiB` body cap only | Add isolated worker/subprocess timeout + concurrency cap + cleanup proof | Pilot & Launch | No (Phase 3F.2) |
+| **FI-P02** | Phase 3C | Exact full `0008↔0009` PostgreSQL security catalogue equality roundtrip | Partial roundtrip verified | Capture full ACL/function/trigger/RLS baseline before downgrade and assert exact equality | Pilot & Launch | No (Phase 3F.2) |
+| **FI-P03** | Phase 3C | Independent production financial validation (beyond synthetic PoC) | Synthetic fixtures only | Validate against founder-approved representative non-PII/anonymized financial pack | Commercial Launch | Yes (Founder dataset) |
+| **RI-MVP-01** | Phase 3F.1 | Unsupported legal & tax inference prevention (arising from *Delmos Aviation* review) | Deterministic engine avoids write-offs/tax calc; not yet explicitly asserted across all outputs | Add explicit automated assertions verifying reports never treat overdue payables as extinguished/taxable income, never recommend write-offs, distinguish reported vs calculated values | Synthetic MVP / Pilot / Launch | No (Phase 3F.2) |
+| **PI-R01** | Phase 3B.6 | Both serialization orders for concurrent grant/revoke + membership/entitlement changes during authz | One order tested | Add reverse-order deterministic lock tests | Pilot & Launch | No (Phase 3F.2) |
+| **PI-R02** | Phase 3B.6 | Include operator function `EXECUTE` privileges in migration catalogue snapshot | Omitted from 3B.6 snapshot | Include `agentcloud_entitlement_ops` `EXECUTE` ACLs in exact catalogue equality test | Pilot & Launch | No (Phase 3F.2) |
+| **WD-07** | Phase 3B.3 | In-app membership acceptance/consent before open public registration | Pilot uses out-of-band consent | Required before open registration (documented pilot limitation) | Commercial Launch | Yes (UX/product) |
+| **WD-08** | Phase 3B.3 | Orphaned workspace recovery SOP (fail-closed, no auto-promotion) | Single-owner invariant enforced | Document audited founder support recovery runbook | Pilot & Launch | Yes (Ops SOP) |
+| **WR-B03** | Phase 3B.3 | Residual workspace audit/security edge cases | Mitigated in 0007 | Verify in consolidated Phase 3F.2 security suite | Pilot & Launch | No |
+| **WR-D01** | Phase 3B.3 | Exhaustive reverse-order concurrency & audit assertions across revocation, archival, suspension | Partial deterministic races in `3B.3C` | Complete remaining race orders & audit assertions | Pilot & Launch | No (Phase 3F.2) |
+| **WR-D02** | Phase 3B.3 | Full ASGI request-disconnect cancellation testing | DB `pg_cancel_backend()` `57014` tested | Add ASGI client-disconnect cancellation test | Pilot & Launch | No (Phase 3F.2) |
+| **ED-F01** | Phase 3B.4 | Authenticated DB principal recorded alongside declared `--operator` identity | Self-declared `--operator` string only | Record `session_user`/`current_user` alongside operator label before multi-operator use | Commercial Launch | Yes (Multi-operator) |
+| **IS-03–IS-05** | Phase 3B.0/2D | Live provider session revocation, refresh & cross-device security | Local tombstones tested with `LocalTestAuthProvider` | Verify against live Supabase Auth | Pilot & Launch | Yes (Supabase account) |
+| **SR-07** | Phase 3B.2C | Residual identity sync / email collision hardening | Local tests pass | Re-verify with live Supabase Auth claims | Pilot & Launch | Yes (Supabase account) |
+| **C-06** | Phase 2/3B.6 | Distinguish synthetic PoC validation from production financial validation | Maintained in docs | Close only with real/representative financial validation sign-off | Commercial Launch | Yes (Founder) |
+| **OPS-01–OPS-07** | Phase 3F.4 | Live Supabase Auth, SMTP/email verification, secrets mgmt, data residency, retention & deletion policy, backup/restore, monitoring, deployment/rollback, incident response | Not provisioned (₹0 spend rule) | Plan & obtain Founder approval before any paid account/hosting | Pilot & Launch | **Yes (Founder + Spend)** |
