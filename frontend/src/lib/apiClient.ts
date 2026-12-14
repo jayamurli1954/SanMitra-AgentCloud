@@ -1,0 +1,232 @@
+/**
+ * Typed fetch API client with runtime response validation, no-store caching,
+ * AbortController support, and memory-only Bearer token (FE-04/FE-05/FE-F05).
+ */
+
+import type {
+  BusinessBriefResponse,
+  CfoIntelligence,
+  FinancialUploadListResponse,
+  FinancialUploadSummary,
+  OnboardingStatus,
+  SessionInfo,
+  WorkspaceAgentListResponse,
+  WorkspaceMemberListResponse,
+} from "../types";
+import {
+  parseBusinessBriefResponse,
+  parseCfoIntelligence,
+  parseMemberListResponse,
+  parseOnboardingStatus,
+  parseSessionInfo,
+  parseUploadListResponse,
+  parseUploadSummary,
+  parseWorkspaceAgentListResponse,
+  parseWorkspaceCreateResponse,
+} from "./validators";
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  body?: unknown;
+
+  constructor(status: number, detail: string, body?: unknown) {
+    super(detail);
+    this.status = status;
+    this.detail = detail;
+    this.body = body;
+  }
+}
+
+async function requestJson(
+  path: string,
+  options: {
+    method?: string;
+    token: string;
+    body?: BodyInit;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  },
+): Promise<{ status: number; data: unknown }> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${options.token}`,
+    ...options.headers,
+  };
+  const response = await fetch(path, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body,
+    signal: options.signal,
+    cache: "no-store",
+  });
+  let parsed: unknown = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    const detail =
+      parsed && typeof parsed === "object" && "detail" in parsed && typeof (parsed as { detail: unknown }).detail === "string"
+        ? (parsed as { detail: string }).detail
+        : `Request failed (HTTP ${response.status})`;
+    throw new ApiError(response.status, detail, parsed);
+  }
+  if (parsed === null) {
+    throw new ApiError(response.status, "Server returned an empty or non-JSON response.");
+  }
+  return { status: response.status, data: parsed };
+}
+
+export async function createOrVerifySession(token: string, signal?: AbortSignal): Promise<SessionInfo> {
+  const res = await requestJson("/api/v1/auth/session", { method: "POST", token, signal });
+  return parseSessionInfo(res.data);
+}
+
+export async function logoutSession(token: string): Promise<{ ok: boolean }> {
+  try {
+    await requestJson("/api/v1/auth/logout", { method: "POST", token });
+    return { ok: true };
+  } catch {
+    // Local session state is cleared unconditionally regardless of server logout failure.
+    return { ok: false };
+  }
+}
+
+export async function fetchOnboardingStatus(token: string, signal?: AbortSignal): Promise<OnboardingStatus> {
+  const res = await requestJson("/api/v1/onboarding/status", { token, signal });
+  return parseOnboardingStatus(res.data);
+}
+
+export async function createOnboardingWorkspace(
+  token: string,
+  name: string,
+  slug: string,
+  signal?: AbortSignal,
+): Promise<{ workspace_id: string; created: boolean }> {
+  const res = await requestJson("/api/v1/onboarding/workspace", {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, slug }),
+    signal,
+  });
+  return parseWorkspaceCreateResponse(res.data);
+}
+
+export async function fetchUploads(
+  token: string,
+  workspaceId: string,
+  options?: { limit?: number; offset?: number; signal?: AbortSignal },
+): Promise<FinancialUploadListResponse> {
+  const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
+  const offset = Math.max(options?.offset ?? 0, 0);
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/financial-ingestion/uploads?limit=${limit}&offset=${offset}`,
+    { token, signal: options?.signal },
+  );
+  return parseUploadListResponse(res.data);
+}
+
+export async function downloadTemplateBlob(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await fetch(`/api/v1/workspaces/${workspaceId}/financial-ingestion/template`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, `Template download failed (HTTP ${response.status})`);
+  }
+  return response.blob();
+}
+
+export async function uploadFinancialWorkbook(
+  token: string,
+  workspaceId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<{ status: number; summary: FinancialUploadSummary }> {
+  const response = await fetch(`/api/v1/workspaces/${workspaceId}/financial-ingestion/uploads`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "X-Filename": file.name,
+    },
+    body: file,
+    signal,
+    cache: "no-store",
+  });
+  let parsed: unknown = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    parsed = null;
+  }
+  // Backend returns 201 (accepted), 200 (idempotent duplicate), or 422 (persisted rejected FinancialUploadSummary).
+  if (
+    response.status === 200 ||
+    response.status === 201 ||
+    (response.status === 422 && parsed && typeof parsed === "object" && "upload_id" in parsed)
+  ) {
+    return { status: response.status, summary: parseUploadSummary(parsed) };
+  }
+  const detail =
+    parsed && typeof parsed === "object" && "detail" in parsed && typeof (parsed as { detail: unknown }).detail === "string"
+      ? (parsed as { detail: string }).detail
+      : response.status === 413
+        ? "Uploaded workbook exceeds the 5 MiB limit."
+        : `Upload failed (HTTP ${response.status})`;
+  throw new ApiError(response.status, detail, parsed);
+}
+
+export async function fetchCfoIntelligence(
+  token: string,
+  workspaceId: string,
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<CfoIntelligence> {
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/intelligence`,
+    { token, signal },
+  );
+  return parseCfoIntelligence(res.data);
+}
+
+export async function fetchBusinessBrief(
+  token: string,
+  workspaceId: string,
+  uploadId: string,
+  signal?: AbortSignal,
+): Promise<BusinessBriefResponse> {
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/business-brief`,
+    { token, signal },
+  );
+  return parseBusinessBriefResponse(res.data);
+}
+
+export async function fetchWorkspaceMembers(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceMemberListResponse> {
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/members?limit=100`,
+    { token, signal },
+  );
+  return parseMemberListResponse(res.data);
+}
+
+export async function fetchWorkspaceAgents(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceAgentListResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/agents`, { token, signal });
+  return parseWorkspaceAgentListResponse(res.data);
+}
