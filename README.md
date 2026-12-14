@@ -13,7 +13,8 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Phase 3B.2A authentication architecture & feasibility: complete and merged (PR #9 at `e9fc03f9`).
 - Phase 3B.2B authentication foundation: complete and merged (PR #11 at `2bd6718c`; no auth routes mounted; not production readiness).
 - Phase 3B.2C identity lifecycle management: complete and merged (PR #14 at `eb44be04`; no auth routes mounted; not production readiness).
-- Phases 3B.2D–3B.6, 3C–3F, and Phase 4: pending separate approval.
+- Phase 3B.2D session management (`auth_sessions` migration `20261214_0003`, `IS-03` revocation/tombstones): complete and merged (PR #16 at `fca31c0b`, PR #17 at `92859214`; no auth routes mounted; not production readiness).
+- Phases 3B.2E–3B.6, 3C–3F, and Phase 4: pending separate approval.
 
 ## Product principles
 
