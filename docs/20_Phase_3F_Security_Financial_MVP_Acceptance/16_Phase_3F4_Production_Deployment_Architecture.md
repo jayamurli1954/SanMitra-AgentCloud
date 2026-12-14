@@ -71,3 +71,12 @@ flowchart LR
 
 - **`OP-R04` — Processing vs Storage Residency:** Official Render documentation confirms **Render has NO India region** (supported regions: `singapore`, `frankfurt`, `oregon`, `ohio`, `virginia`). Deploying FastAPI on Render `singapore` with Supabase in `ap-south-1` (Mumbai) means **financial data is processed in Singapore even when stored in Mumbai**. If strict India processing residency is required, FastAPI must be hosted on an India-region server (e.g., Hostinger India KVM Mumbai or an India-region cloud container).
 - **`OP-R06` — `MAX_CONCURRENT_PARSES` Hardcoded:** `MAX_CONCURRENT_PARSES = 2` is hardcoded in `backend/app/ingestion/isolated_parser.py:20` (not env-configurable). Do **not** assume it can be lowered to `1` via env var on Render Starter `512 MB`. See `24_Phase_3F4_Parser_Resource_and_Hosting_Capacity_Report.md` for measured `~304 MB` Python RSS floor (`2 GB+` pilot floor recommended).
+
+
+---
+
+## Unified SanMitra Ecosystem Reuse Addendum (15 December 2026)
+
+Read-only audit of `D:\sanmitra_unified-Next` (`render.yaml`, `requirements.txt`, `STAGING_SETUP_COMPLETE.md`) confirmed:
+- Existing Render service `sanmitra-unified-next-staging-sg` is **`plan: starter` (`512 MB`), `region: singapore`**, pinned to **`fastapi==0.109.1`**, **`SQLAlchemy==2.0.25`**, and symmetric **`HS256`** JWTs — **incompatible** with AgentCloud's `fastapi==0.165.2`, `SQLAlchemy==2.1.10`, asymmetric JWKS auth, and `~304 MB` parser RSS floor.
+- **Updated recommendation:** **`Option B` — Separate AgentCloud service inside the existing SanMitra Render account** (reusing account, DNS `agentcloud.sanmitratech.in`, and operational runbooks while protecting MitraBooks, LegalMitra, GruhaMitra, and MandirMitra). See `26`–`28`.

@@ -68,3 +68,5 @@ See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Imp
 - **Stop Gate:** Leave Phase 3F.4.1 PR open/draft/unmerged. Do not provision external services or spend money without explicit Founder authorization of `OPS-D01`–`OPS-D08`.
 
 - **Corrections (`OP-R01`–`OP-R09`):** Added documents `22`–`25` and updated `16`, `18`–`21` on draft **PR #33** (unmerged). All provisional Founder decisions (`OPS-D01`–`OPS-D08`) remain **proposed** pending Hostinger hPanel plan verification and explicit Founder approval.
+
+- **Existing SanMitra Ecosystem Reuse (`26`–`28`):** Completed read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33** (unmerged). Recommends **Option B** (separate AgentCloud service in existing Render account). Zero modifications to reference repos, Render, DNS, or external services.

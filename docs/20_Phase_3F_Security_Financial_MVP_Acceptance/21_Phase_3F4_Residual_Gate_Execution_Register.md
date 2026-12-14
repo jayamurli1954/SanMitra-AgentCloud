@@ -61,3 +61,10 @@ Per independent review **`OP-R08`**, original mandatory deadlines remain preserv
 - **`SF-P02`, `SF-P03`, `SF-P04`, `BA-P02`, `BA-P04`, `PI-R01`, `PI-R02`, `DI-P01`–`DI-P03`, `FE-P01`–`FE-P03`, `WR-B03`, `WR-D01`, `WR-D02`, `IS-03`–`IS-05`, `SR-07`, `OPS-01`–`OPS-07`**: Remain mandatory **Pilot** gates before **any** external customer business ingests real financial data.
 - **`ED-F01` (multi-operator), `WD-07`/`WD-08`, `BA-P05` (full a11y audit)**: Remain **Commercial / Multi-Op** gates.
 - Any downgrade of a mandatory MVP gate requires **explicit written Founder approval**.
+
+
+---
+
+## Cross-Ref — Existing SanMitra Ecosystem Reuse (`26`–`28`)
+
+No residual gate (`SF-P01`–`04`, `BA-P01`–`05`, `IS-03`–`05`, `SR-07`, `OPS-01`–`07`, `WR-B03`) is relaxed or bypassed by sharing a Render account or domain. AgentCloud retains independent auth, independent 5-role `FORCE RLS` DB boundary, independent entitlements, and independent deployment/rollback (`26`–`28`).

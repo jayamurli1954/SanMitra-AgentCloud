@@ -79,3 +79,5 @@ See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Brows
 
 - Added deliverables `22`–`25` (`22_Phase_3F4_Managed_PostgreSQL_Compatibility_Assessment.md`, `23_Phase_3F4_Local_Backup_Restore_Acceptance_Report.md`, `24_Phase_3F4_Parser_Resource_and_Hosting_Capacity_Report.md`, `25_Phase_3F4_Operational_Readiness_Correction_Matrix.md`).
 - Updated `16`, `18`, `19`, `20`, and `21` with verified findings: Render has **no India region** (`singapore` processing residency), `MAX_CONCURRENT_PARSES = 2` is **hardcoded**, `sslmode=verify-full` required, `pg_dump --schema-only` succeeded (`208,338 B`, `0 CREATE ROLE`) while full data restore remains blocked pending superuser/managed backup, and `OP-R08` zero silent downgrades confirmed.
+
+- **Existing SanMitra Infrastructure Reuse Assessment (`26`–`28`):** Read-only audit of `D:\sanmitra_unified-Next` confirmed `sanmitra-unified-next-staging-sg` (`plan: starter`, `512 MB`, `region: singapore`, `fastapi 0.109.1`, `SQLAlchemy 2.0.25`, `HS256` JWT) is **incompatible** for same-service mounting (`Option A`). Recommended **Option B** (separate AgentCloud service in existing Render account).

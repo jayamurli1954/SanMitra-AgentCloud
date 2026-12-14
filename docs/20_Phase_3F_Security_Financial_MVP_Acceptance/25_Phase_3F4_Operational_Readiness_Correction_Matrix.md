@@ -15,3 +15,14 @@
 | **OP-R07** | Local parser resource measurements | Measured baseline `14.18 MB`, FastAPI idle `77.52 MB`, `1,000-row` peak `109.00 MB` (`633.4 ms` parse / `1,680.2 ms` w/ spawn), `4.8 MiB` near-limit peak `112.82 MB` (`2,363.5 ms`), timeout `408` (`522.5 ms`, `0` orphans), overload `[408,408,503,503]`. Combined floor `~304 MB` → `512 MB` tight; `2 GB+` pilot floor. Linux re-test still required in staging. | `24` | **Verified** (Windows dev only) |
 | **OP-R08** | Residual gate classification reconciliation | Reconciled all gates (`SF-P01`–`04`, `BA-P01`–`05`, `FI-P01`–`03`, `C-01`–`06`, `PI-R01`–`02`, `DI-P01`–`03`, `FE-P01`–`03`, `WR-B03`, `WR-D01`–`02`, `WD-07`–`08`, `ED-F01`, `IS-03`–`05`, `SR-07`, `RI-MVP-01`, `OPS-01`–`07`) without silently downgrading any mandatory MVP requirement. | `21` | **Documentation verified only** |
 | **OP-R09** | Infrastructure cost comparison correction | Separated upfront commitment vs monthly promo vs renewal price vs `18% GST` + FX + contingency across Options A (existing SanMitra infra), B (Render Standard + Supabase Pro), and C (Hostinger India KVM 2 + Supabase Pro), with measurable scaling triggers rather than customer-count thresholds. | `20` | **Documentation verified only** |
+
+
+---
+
+## Supplementary Architecture Review (`26`–`28`, 15 December 2026)
+
+| Deliverable | Key Verified Conclusion | Status |
+|---|---|---|
+| `26_Phase_3F4_Existing_SanMitra_Infrastructure_Reuse_Assessment.md` | Same-service Render reuse (`Option A`) is **incompatible** (`plan: starter` `512 MB`, `fastapi 0.109.1` vs `0.165.2`, `SQLAlchemy 2.0.25` vs `2.1.10`, `HS256` vs asymmetric JWKS). Recommends **Option B** (separate AgentCloud service in existing Render account). | Documentation verified only |
+| `27_Phase_3F4_Unified_Deployment_Options_and_Cost_Comparison.md` | Compares Options A/B/C/D incl. upfront vs renewal, Vercel Hobby commercial-use prohibition, and `agentcloud.sanmitratech.in` structure. | Documentation verified only |
+| `28_Phase_3F4_Cross_Product_Integration_Architecture.md` | Post-MVP read-only, consent-gated, tenant-mapped connector architecture for MitraBooks, SSDV, GruhaMitra, MandirMitra, and LegalMitra (Excel upload preserved). | Documentation verified only |

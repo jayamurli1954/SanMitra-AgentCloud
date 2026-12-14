@@ -115,3 +115,13 @@ Scale compute/database tiers **only** when observed metrics cross thresholds:
 - **RPO requirement:** customer SLA requires `<24h` RPO (enable Supabase PITR `~$100/mo`).
 
 > **Provisional Founder Decision Status:** `OPS-D01`–`OPS-D08` remain **proposed** awaiting explicit Founder confirmation after checking the existing Hostinger hPanel subscription. Current authorized expenditure remains **`₹0`**.
+
+
+---
+
+## Updated Founder Decision Recommendations (`OPS-D01`, `OPS-D02`, `OPS-D03`, `OPS-D05`)
+
+- **`OPS-D01` (Hosting):** **Same-service Render reuse (`Option A`) is blocked** by `512 MB` Starter RAM, `fastapi 0.109.1`/`SQLAlchemy 2.0.25` conflicts, and `HS256` auth mismatch (`26`). Recommended sequence: **(1) Separate AgentCloud service in existing Render account (`Option B`, `$25/mo` Standard `2 GB`)**, **(2) Existing Hostinger KVM if Founder hPanel confirms spare India-region VPS (`Option D`)**, **(3) Separate Render/Supabase account only if needed (`Option C`)**.
+- **`OPS-D02` (Region):** Supabase `ap-south-1` (Mumbai) for DB & Auth; explicitly note Render backend runs in `singapore` (processing outside India) vs Hostinger Mumbai.
+- **`OPS-D03` (Auth & DB):** **Cannot reuse `sanmitra_unified-Next` symmetric `HS256` JWTs.** Retain Supabase Free (synthetic staging only) → Pro (`$25/mo`, pilot/prod).
+- **`OPS-D05` (Expenditure Ceiling):** Current authorized expenditure remains **`₹0`**; proposed pilot ceiling **`₹6,500/mo`** (or lower if existing PG/hosting confirmed reusable). Confirm Vercel plan (Hobby prohibits commercial SaaS!). See `27_Phase_3F4_Unified_Deployment_Options_and_Cost_Comparison.md`.
