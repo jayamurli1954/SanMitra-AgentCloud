@@ -18,6 +18,7 @@ Phase 0–2, Phase 3A, Phase 3B.0, **Phase 3B.1 (PostgreSQL schema, RLS, and Lin
 | 3E | Customer dashboard and reports | Pending separate authorization |
 | 3F | Integration, security and MVP acceptance | Pending separate authorization; must prove service boundary, tenant, entitlement, deletion, and report controls |
 | 4 | Customer pilots and commercial launch | Pending approval; requires security, operational and commercial readiness |
+| Legal AI | 9-agent strict reuse-only Legal AI Workforce (5 R1 + 4 R2 incl. shared `#16` Compliance Calendar) | **Portfolio approved (14 Dec 2026); implementation deferred** behind finance-first roadmap — see [`docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md`](docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md) |
 
 ## Phase 3A scope boundary
 
