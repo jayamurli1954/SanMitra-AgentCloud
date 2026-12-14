@@ -225,6 +225,7 @@ def test_edf03_exact_migration_0008_catalogue_restoration(pg_env) -> None:
     prev = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = MIGRATOR_URL
     try:
+        command.downgrade(cfg, "20261214_0008")
         upgraded_0008 = _capture_0008_catalogue(migrator)
         command.downgrade(cfg, "20261214_0007")
         baseline_0007 = _capture_0008_catalogue(migrator)

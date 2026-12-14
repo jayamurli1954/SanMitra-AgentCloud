@@ -20,7 +20,7 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Phase 3B.4 agent catalogue & workspace entitlements (`20261214_0008`, `agentcloud_entitlement_ops`, `operator_cli.py`, `ED-01`, `ED-R01`–`ED-R03`, `ED-F01`–`ED-F02`, CI run `49282943823` passed): **complete and merged** (PR #25 at `c889bd8b`; `ED-F03` residual tests added in 3B.5; **not production readiness**).
 - Phase 3B.5 customer onboarding (`GET /api/v1/onboarding/status`, idempotent `POST /api/v1/onboarding/workspace`, `ON-R01`–`ON-R03`, CI run `49285498759` passed): **complete and merged** (PR #26 at `5089287a`; **not production readiness**).
 - Phase 3B.6 platform integration & Phase 3C handover (`PI-R01`–`PI-R03` tracked): **complete and merged** (PR #27 at `47c606aa`, CI run `49290364982` passed). All Phase 3B platform foundation packages (`3B.0`–`3B.6`) are closed. **Not production readiness.**
-- Phase 3C.1 reuse assessment, financial data contract & decision gate (`CD-01`–`CD-07`): in progress on `phase3c/secure-financial-ingestion`. Phases 3C.2–3F and Phase 4 remain gated.
+- Phase 3C secure financial workbook ingestion (`3C.1`–`3C.3`, migration `20261214_0009`, 9 `FORCE RLS` tables, `openpyxl==3.1.5` + `defusedxml==0.7.1`, `CD-01`–`CD-07`, `C-01`–`C-04`): draft PR open on `phase3c/secure-financial-ingestion`. Phases 3D–3F and Phase 4 remain separately gated.
 
 ## Product principles
 
