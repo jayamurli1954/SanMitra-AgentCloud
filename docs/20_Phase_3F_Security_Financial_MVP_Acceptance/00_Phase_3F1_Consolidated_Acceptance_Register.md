@@ -66,3 +66,10 @@ See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Brows
   - `BA-P03` — Export integrity (`BA-F04`, `BA-F08`, `FE-P02`)
   - `BA-P04` — Disconnect & resource lifecycle (`BA-F07`, `WR-D02`)
   - `BA-P05` — Remaining customer acceptance (`BA-F05`, `BA-F06`)
+
+
+## Phase 3F.4.1 Operational Readiness Planning Package
+
+- Branch: `phase3f/production-operational-readiness` (docs-only draft PR, unmerged; zero external provisioning, zero expenditure).
+- Documents: `16_Phase_3F4_Production_Deployment_Architecture.md`, `17_Phase_3F4_Authentication_and_Identity_Acceptance_Plan.md`, `18_Phase_3F4_Data_Residency_Retention_and_Privacy.md`, `19_Phase_3F4_Backup_Recovery_and_Operational_Security.md`, `20_Phase_3F4_Infrastructure_Cost_and_Founder_Decisions.md`, `21_Phase_3F4_Residual_Gate_Execution_Register.md`.
+- Local `pg_dump` drill empirically confirmed `FORCE RLS` blocks plain `pg_dump` under `agentcloud_migrator` (`agent_entitlements`).

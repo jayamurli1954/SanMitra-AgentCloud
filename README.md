@@ -70,3 +70,10 @@ The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://git
 
 - `BA-GAP-01` (client-side `5 MiB` workbook guard), `BA-GAP-02` (accessible mobile drawer `aria-expanded`/`aria-controls`/`Escape` focus return), and `BA-GAP-03` (`360px` mobile horizontal overflow fix across Receivables/Payables/Liquidity/History/Brief) are all fixed and verified in a real browser (`19` screenshots archived).
 - Residual browser acceptance gates **`BA-P01`–`BA-P05`** remain explicitly open in [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).
+
+
+## Phase 3F.4.1 — Production Operational Readiness Planning (Draft PR, Unmerged)
+
+- Docs-only planning package under [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/) (`16`–`21`).
+- Covers hosting evaluation (`Supabase`, `Render`, `Vercel`, `Hostinger India KVM`, `Resend`/`Brevo`), live Supabase Auth acceptance plan, India residency & DPDP planning, retention options, local `pg_dump` `FORCE RLS` finding, operational security controls, cost scenarios (staging to 100 businesses), Founder decision register (`OPS-D01`–`OPS-D08`), and reconciled residual gate register.
+- **No external services provisioned. Additional expenditure: `₹0 / $0`.**
