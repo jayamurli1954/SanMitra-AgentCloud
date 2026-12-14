@@ -587,7 +587,7 @@ def test_faf02_real_db_compatibility_states(pg_engines) -> None:
         assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer placeholder"}).status_code == 503
         assert client.get("/api/health").status_code == 200
     finally:
-        command.upgrade(cfg, "20261214_0006")
+        command.upgrade(cfg, "head")
         if prev_db_url is not None:
             os.environ["DATABASE_URL"] = prev_db_url
         else:
