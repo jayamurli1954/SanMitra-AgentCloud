@@ -136,6 +136,7 @@ def test_di_r04_unrounded_risk_threshold_and_zero_denominators_and_fytd() -> Non
         _upload_in(income_fytd=None, expense_fytd=Decimal("100.00"), ar_reconciliation_status="not_independently_reconciled"),
         items,
         evaluation_date=AS_OF + timedelta(days=10),
+        utc_today_override=AS_OF + timedelta(days=10),
     )
     risks = {r["code"]: r for r in intel["risks"]}
     assert risks["HIGH_OVERDUE_AR"]["severity"] == "medium"
@@ -267,6 +268,159 @@ def test_cfo_api_roles_rls_cache_headers_and_ineligible_upload(monkeypatch: pyte
             # Revoked session refused 401
             assert client.post("/api/v1/auth/logout", headers=owner_hdr).status_code == 200
             assert client.get(f"/api/v1/workspaces/{ws_id}/cfo/uploads/{uid}/intelligence", headers=owner_hdr).status_code == 401
+    finally:
+        with mig.begin() as conn:
+            for wid in ws_ids:
+                conn.execute(text("DELETE FROM public.financial_validation_issues WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.financial_snapshot_items WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.financial_uploads WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.agent_entitlements WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.audit_events WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.workspace_memberships WHERE workspace_id = :w"), {"w": wid})
+                conn.execute(text("DELETE FROM public.workspaces WHERE id = :w"), {"w": wid})
+            for uid in user_ids:
+                conn.execute(text("DELETE FROM public.audit_events WHERE actor_user_id = :u"), {"u": uid})
+                conn.execute(text("DELETE FROM public.auth_sessions WHERE user_id = :u"), {"u": uid})
+                conn.execute(text("DELETE FROM public.users WHERE id = :u"), {"u": uid})
+        mig.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Independent review corrections: DI-F01 .. DI-F05
+# ---------------------------------------------------------------------------
+
+def test_di_f03_f04_f05_boundaries_shuffled_order_plain_text_and_future_eval_rejected() -> None:
+    # Future evaluation_date rejected (DI-F03)
+    with pytest.raises(ValueError, match="current UTC date"):
+        compute_cfo_intelligence(
+            _upload_in(),
+            [],
+            evaluation_date=AS_OF + timedelta(days=1),
+            utc_today_override=AS_OF,
+        )
+
+    # Historical override preserves actual current_staleness_days alongside historical_staleness_days
+    hist = compute_cfo_intelligence(
+        _upload_in(as_of_date=date(2026, 11, 1)),
+        [],
+        evaluation_date=date(2026, 11, 5),
+        utc_today_override=date(2026, 12, 14),
+    )
+    assert hist["data_quality"]["historical_staleness_days"] == 4
+    assert hist["data_quality"]["current_staleness_days"] == 43
+    assert hist["data_quality"]["is_historical_eval_override"] is True
+    assert hist["lineage"]["utc_current_date"] == "2026-12-14"
+
+    # Concentration boundaries (unrounded 29.99%, 30.00%, 49.996%, 50.00%) & shuffled input order
+    items_a = [
+        _item("receivables", "Beta", "B-2", AS_OF + timedelta(days=5), "25004.00", 2),
+        _item("receivables", "Alpha", "B-1", AS_OF + timedelta(days=5), "49996.00", 3),
+        _item("receivables", "Gamma", "B-3", AS_OF + timedelta(days=5), "25000.00", 4),
+    ]
+    items_b = list(reversed(items_a))
+    intel_a = compute_cfo_intelligence(_upload_in(income_fytd=Decimal("100.00"), expense_fytd=Decimal("150.00")), items_a, evaluation_date=AS_OF, utc_today_override=AS_OF)
+    intel_b = compute_cfo_intelligence(_upload_in(income_fytd=Decimal("100.00"), expense_fytd=Decimal("150.00")), items_b, evaluation_date=AS_OF, utc_today_override=AS_OF)
+    assert json.dumps(intel_a, sort_keys=True) == json.dumps(intel_b, sort_keys=True)
+    # 49.996% rounds to 50.00% on display, MUST stay 'medium' (not 'high')!
+    risks = {r["code"]: r for r in intel_a["risks"]}
+    assert risks["CUSTOMER_CONCENTRATION"]["severity"] == "medium"
+    assert intel_a["fytd_performance"]["indicative_surplus_deficit"] == "-50.00"
+
+    # Genuine plain text contains ZERO Markdown heading/escape markers (DI-F04)
+    brief = render_business_brief(
+        compute_cfo_intelligence(
+            _upload_in(company_name="Acme\n# Fake [Link](https://x) *bold*"),
+            items_a,
+            evaluation_date=date(2026, 12, 10),
+            utc_today_override=AS_OF,
+        )
+    )
+    txt = brief["plain_text"]
+    assert "CFO BUSINESS BRIEF - " in txt
+    assert "FY Start: 2026-04-01" in txt
+    assert "Customer Concentration: Top-1" in txt
+    assert "Workspace ID:" in txt
+    assert "Current Staleness" in txt
+    assert "Historical evaluation override active" in txt
+    assert "\\#" not in txt and "\\*" not in txt and "## " not in txt
+
+    # Staleness boundaries (7, 8, 30, 31)
+    for delta, expected_sev in [(7, None), (8, "medium"), (30, "medium"), (31, "high")]:
+        r = {x["code"]: x["severity"] for x in compute_cfo_intelligence(_upload_in(as_of_date=date(2026, 11, 1)), [], evaluation_date=date(2026, 11, 1) + timedelta(days=delta), utc_today_override=date(2026, 12, 14))["risks"]}
+        assert r.get("STALE_REPORTING_DATE") == expected_sev, f"delta={delta}: {r}"
+
+
+@requires_pg
+def test_di_f01_f02_f05_admin_analyst_cross_tenant_sub_and_revocation_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("AUTH_PROVIDER", "local_test")
+    monkeypatch.setenv("DATABASE_URL", APP_URL or "")
+    monkeypatch.setenv("AUTH_SYNC_DATABASE_URL", AUTH_SYNC_URL or "")
+
+    mig = create_engine(MIGRATOR_URL)
+    ws_ids: list[str] = []
+    user_ids: list[str] = []
+
+    try:
+        with TestClient(create_app()) as client:
+            provider: LocalTestAuthProvider = client.app.state.auth_provider
+
+            def _mk_user(prefix: str) -> tuple[str, dict[str, str], str]:
+                email = f"{prefix}-{uuid4().hex[:8]}@example.test"
+                tok = provider.mint_test_token(
+                    subject=f"sub-{uuid4().hex[:10]}",
+                    email=email,
+                    email_confirmed=True,
+                    session_id=f"sid-{uuid4().hex[:10]}",
+                    full_name=prefix,
+                )
+                r = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok}"})
+                assert r.status_code == 200, r.text
+                return r.json()["user"]["id"], {"Authorization": f"Bearer {tok}"}, email
+
+            owner_id, owner_hdr, _ = _mk_user("dfown")
+            admin_id, admin_hdr, admin_email = _mk_user("dfadm")
+            analyst_id, analyst_hdr, analyst_email = _mk_user("dfana")
+            other_id, other_hdr, _ = _mk_user("dfoth")
+            user_ids.extend([owner_id, admin_id, analyst_id, other_id])
+
+            ws1 = client.post("/api/v1/workspaces", json={"name": "WS1", "slug": f"ws1-{uuid4().hex[:8]}"}, headers=owner_hdr).json()["id"]
+            ws2 = client.post("/api/v1/workspaces", json={"name": "WS2", "slug": f"ws2-{uuid4().hex[:8]}"}, headers=other_hdr).json()["id"]
+            ws_ids.extend([ws1, ws2])
+            _grant_cfo_entitlement(mig, ws1)
+            _grant_cfo_entitlement(mig, ws2)
+
+            client.post(f"/api/v1/workspaces/{ws1}/members", json={"email": admin_email, "role": "admin"}, headers=owner_hdr)
+            client.post(f"/api/v1/workspaces/{ws1}/members", json={"email": analyst_email, "role": "analyst"}, headers=owner_hdr)
+
+            uid1 = client.post(
+                f"/api/v1/workspaces/{ws1}/financial-ingestion/uploads",
+                content=_make_workbook_bytes(),
+                headers={**owner_hdr, "X-Filename": "ws1.xlsx"},
+            ).json()["upload_id"]
+
+            # Admin and analyst read access (DI-F05)
+            for hdr in (admin_hdr, analyst_hdr):
+                assert client.get(f"/api/v1/workspaces/{ws1}/cfo/uploads/{uid1}/intelligence", headers=hdr).status_code == 200
+                assert client.get(f"/api/v1/workspaces/{ws1}/cfo/uploads/{uid1}/business-brief", headers=hdr).status_code == 200
+
+            # Cross-tenant upload_id substitution inside another authorized workspace -> 404
+            assert client.get(f"/api/v1/workspaces/{ws2}/cfo/uploads/{uid1}/intelligence", headers=other_hdr).status_code == 404
+
+            # Revoked membership denied
+            with mig.begin() as conn:
+                conn.execute(text("UPDATE public.workspace_memberships SET status = 'revoked' WHERE workspace_id = :w AND user_id = :u"), {"w": ws1, "u": analyst_id})
+            assert client.get(f"/api/v1/workspaces/{ws1}/cfo/uploads/{uid1}/intelligence", headers=analyst_hdr).status_code == 404
+
+            # Suspended user denied
+            with mig.begin() as conn:
+                conn.execute(text("UPDATE public.users SET status = 'suspended' WHERE id = :u"), {"u": admin_id})
+            assert client.get(f"/api/v1/workspaces/{ws1}/cfo/uploads/{uid1}/intelligence", headers=admin_hdr).status_code == 403
+
+            # Archived workspace denied (404 fail-closed per WD-05)
+            with mig.begin() as conn:
+                conn.execute(text("UPDATE public.workspaces SET status = 'archived' WHERE id = :w"), {"w": ws1})
+            assert client.get(f"/api/v1/workspaces/{ws1}/cfo/uploads/{uid1}/intelligence", headers=owner_hdr).status_code == 404
     finally:
         with mig.begin() as conn:
             for wid in ws_ids:

@@ -45,6 +45,7 @@ async def get_upload_intelligence(
             user_id=ctx.session.user_id,
             workspace_id=workspace_id,
             upload_id=upload_id,
+            session_ref=(ctx.session.provider, ctx.session.subject, ctx.session.provider_session_id),
             evaluation_date=evaluation_date,
         )
     )
@@ -66,6 +67,7 @@ async def get_upload_business_brief(
             user_id=ctx.session.user_id,
             workspace_id=workspace_id,
             upload_id=upload_id,
+            session_ref=(ctx.session.provider, ctx.session.subject, ctx.session.provider_session_id),
             evaluation_date=evaluation_date,
         )
     )

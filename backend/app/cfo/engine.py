@@ -239,14 +239,20 @@ def compute_cfo_intelligence(
     items: list[SnapshotItemInput],
     *,
     evaluation_date: date | None = None,
+    utc_today_override: date | None = None,
 ) -> dict[str, Any]:
     """Compute full deterministic CFO intelligence JSON with zero side effects."""
-    utc_today = datetime.now(UTC).date()
+    utc_today = utc_today_override if utc_today_override is not None else datetime.now(UTC).date()
     is_override = evaluation_date is not None
+    if is_override and evaluation_date > utc_today:
+        raise ValueError("evaluation_date cannot be later than current UTC date.")
     eval_date = evaluation_date if evaluation_date is not None else utc_today
-    raw_staleness_days = (eval_date - upload.as_of_date).days
-    is_future_dated = raw_staleness_days < 0
-    staleness_days = max(0, raw_staleness_days)
+    raw_hist_staleness = (eval_date - upload.as_of_date).days
+    is_future_dated = raw_hist_staleness < 0
+    staleness_days = max(0, raw_hist_staleness)
+    raw_curr_staleness = (utc_today - upload.as_of_date).days
+    is_currently_future_dated = raw_curr_staleness < 0
+    current_staleness_days = max(0, raw_curr_staleness)
 
     ar_items = [x for x in items if x.side == "receivables"]
     ap_items = [x for x in items if x.side == "payables"]
@@ -487,7 +493,7 @@ def compute_cfo_intelligence(
             "currency": upload.currency,
             "evaluation_date": eval_date.isoformat(),
             "is_historical_eval_override": is_override,
-            "utc_current_date": utc_today.isoformat() if not is_override else None,
+            "utc_current_date": utc_today.isoformat(),
             "intelligence_engine_version": INTELLIGENCE_ENGINE_VERSION,
             "risk_policy_version": RISK_POLICY_VERSION,
             "business_brief_version": BUSINESS_BRIEF_VERSION,
@@ -497,7 +503,11 @@ def compute_cfo_intelligence(
             "ap_reconciliation_status": upload.ap_reconciliation_status,
             "reconciliation_note": "Control-total agreement reconciles submitted detail against supplied totals; it does not verify general-ledger accuracy.",
             "staleness_days": staleness_days,
+            "historical_staleness_days": staleness_days,
+            "current_staleness_days": current_staleness_days,
             "is_future_dated_snapshot": is_future_dated,
+            "is_currently_future_dated_snapshot": is_currently_future_dated,
+            "is_historical_eval_override": is_override,
             "unsupported_transactions_note": "Credit notes, advances, overpayments, and bank overdrafts are excluded/rejected under MVP ingestion contract v1.0.",
         },
         "cash_and_liquidity": liquidity,

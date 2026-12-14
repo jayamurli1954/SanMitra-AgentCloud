@@ -1,4 +1,4 @@
-"""Database-backed service loading accepted snapshots and computing CFO intelligence on demand."""
+"""Database-backed service with single-snapshot read consistency (DI-F01) & post-calc authz revalidation (DI-F02)."""
 
 from __future__ import annotations
 
@@ -18,27 +18,59 @@ from app.cfo.engine import (
     compute_cfo_intelligence,
 )
 from app.db.context import set_transaction_tenant_context
+from app.entitlements.service import REPORT_VIEW_ALLOWED_ROLES, check_workspace_agent_access
 
 
-def _load_eligible_snapshot(
+def _load_consistent_snapshot(
     session: Session,
     *,
     user_id: UUID,
     workspace_id: UUID,
     upload_id: UUID,
 ) -> tuple[UploadSnapshotInput, list[SnapshotItemInput]]:
+    """
+    DI-F01: Single SQL statement loading BOTH summary and aggregated items from the exact
+    same PostgreSQL MVCC snapshot under FORCE RLS + is_active_entitled_cfo_reader.
+    Also verifies persisted counts & totals match retrieved items before returning.
+    """
     set_transaction_tenant_context(session, user_id=user_id, workspace_id=workspace_id)
     row = session.execute(
         text(
             """
-            SELECT id, workspace_id, version_number, content_sha256,
-                   contract_version, parser_version, status, report_eligible,
-                   company_id, company_name, as_of_date, financial_year_start,
-                   currency, cash_and_bank, income_fytd, expense_fytd,
-                   gst_payable, gst_registration_type,
-                   ar_reconciliation_status, ap_reconciliation_status
-              FROM public.financial_uploads
-             WHERE id = :uid AND workspace_id = :wid
+            SELECT u.id, u.workspace_id, u.version_number, u.content_sha256,
+                   u.contract_version, u.parser_version, u.status, u.report_eligible,
+                   u.company_id, u.company_name, u.as_of_date, u.financial_year_start,
+                   u.currency, u.cash_and_bank, u.income_fytd, u.expense_fytd,
+                   u.gst_payable, u.gst_registration_type,
+                   u.ar_reconciliation_status, u.ap_reconciliation_status,
+                   u.ar_item_count, u.ap_item_count,
+                   u.ar_detail_total, u.ap_detail_total,
+                   u.ar_due_date_unknown_count, u.ap_due_date_unknown_count,
+                   u.ar_due_date_unknown_total, u.ap_due_date_unknown_total,
+                   COALESCE(
+                       (
+                           SELECT jsonb_agg(
+                               jsonb_build_object(
+                                   'side', i.side,
+                                   'party', i.party,
+                                   'bill_no', i.bill_no,
+                                   'bill_date', i.bill_date::text,
+                                   'due_date', i.due_date::text,
+                                   'due_date_status', i.due_date_status,
+                                   'pending_amount', i.pending_amount::text,
+                                   'source_sheet', i.source_sheet,
+                                   'source_row', i.source_row
+                               )
+                               ORDER BY i.side ASC, i.source_row ASC
+                           )
+                           FROM public.financial_snapshot_items AS i
+                           WHERE i.upload_id = u.id
+                             AND i.workspace_id = u.workspace_id
+                       ),
+                       '[]'::jsonb
+                   ) AS items_json
+              FROM public.financial_uploads AS u
+             WHERE u.id = :uid AND u.workspace_id = :wid
             """
         ),
         {"uid": upload_id, "wid": workspace_id},
@@ -52,18 +84,46 @@ def _load_eligible_snapshot(
             detail="Financial upload is not accepted or not report-eligible.",
         )
 
-    item_rows = session.execute(
-        text(
-            """
-            SELECT side, party, bill_no, bill_date, due_date, due_date_status,
-                   pending_amount, source_sheet, source_row
-              FROM public.financial_snapshot_items
-             WHERE upload_id = :uid AND workspace_id = :wid
-             ORDER BY side ASC, source_row ASC
-            """
-        ),
-        {"uid": upload_id, "wid": workspace_id},
-    ).mappings().all()
+    raw_items = row["items_json"] or []
+    items_in = [
+        SnapshotItemInput(
+            side=it["side"],
+            party=it["party"],
+            bill_no=it["bill_no"],
+            bill_date=date.fromisoformat(it["bill_date"]),
+            due_date=date.fromisoformat(it["due_date"]) if it["due_date"] else None,
+            due_date_status=it["due_date_status"],
+            pending_amount=Decimal(str(it["pending_amount"])),
+            source_sheet=it["source_sheet"],
+            source_row=int(it["source_row"]),
+        )
+        for it in raw_items
+    ]
+
+    # DI-F01: Verify retrieved items agree with persisted snapshot summary counts & totals.
+    ar_items = [x for x in items_in if x.side == "receivables"]
+    ap_items = [x for x in items_in if x.side == "payables"]
+    ar_sum = sum((x.pending_amount for x in ar_items), Decimal("0.00"))
+    ap_sum = sum((x.pending_amount for x in ap_items), Decimal("0.00"))
+    ar_unk = [x for x in ar_items if x.due_date_status == "unknown"]
+    ap_unk = [x for x in ap_items if x.due_date_status == "unknown"]
+    ar_unk_sum = sum((x.pending_amount for x in ar_unk), Decimal("0.00"))
+    ap_unk_sum = sum((x.pending_amount for x in ap_unk), Decimal("0.00"))
+
+    if (
+        len(ar_items) != int(row["ar_item_count"])
+        or len(ap_items) != int(row["ap_item_count"])
+        or ar_sum != Decimal(str(row["ar_detail_total"]))
+        or ap_sum != Decimal(str(row["ap_detail_total"]))
+        or len(ar_unk) != int(row["ar_due_date_unknown_count"])
+        or len(ap_unk) != int(row["ap_due_date_unknown_count"])
+        or ar_unk_sum != Decimal(str(row["ar_due_date_unknown_total"]))
+        or ap_unk_sum != Decimal(str(row["ap_due_date_unknown_total"]))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Financial snapshot consistency check failed.",
+        )
 
     upload_in = UploadSnapshotInput(
         workspace_id=str(row["workspace_id"]),
@@ -85,21 +145,39 @@ def _load_eligible_snapshot(
         ar_reconciliation_status=row["ar_reconciliation_status"],
         ap_reconciliation_status=row["ap_reconciliation_status"],
     )
-    items_in = [
-        SnapshotItemInput(
-            side=r["side"],
-            party=r["party"],
-            bill_no=r["bill_no"],
-            bill_date=r["bill_date"],
-            due_date=r["due_date"],
-            due_date_status=r["due_date_status"],
-            pending_amount=Decimal(str(r["pending_amount"])),
-            source_sheet=r["source_sheet"],
-            source_row=int(r["source_row"]),
-        )
-        for r in item_rows
-    ]
     return upload_in, items_in
+
+
+def _revalidate_delivery_authz(
+    session: Session,
+    *,
+    user_id: UUID,
+    session_ref: tuple[str, str, str] | None,
+    workspace_id: UUID,
+) -> None:
+    """DI-F02: Fresh post-calculation authorization check before returning sensitive financial payloads."""
+    set_transaction_tenant_context(session, user_id=user_id, workspace_id=workspace_id)
+    if session_ref is not None:
+        prov, subj, psid = session_ref
+        active = session.execute(
+            text("SELECT session_id FROM public.resolve_active_session(:p, :s, :sid)"),
+            {"p": prov, "s": subj, "sid": psid},
+        ).first()
+        if active is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Active session required.")
+    still_entitled = session.execute(
+        text("SELECT public.is_active_entitled_cfo_reader(:wid)"),
+        {"wid": workspace_id},
+    ).scalar()
+    if not still_entitled:
+        check_workspace_agent_access(
+            session,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            agent_key="cfo_agent",
+            allowed_roles=REPORT_VIEW_ALLOWED_ROLES,
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access revoked during report generation.")
 
 
 def get_cfo_intelligence(
@@ -108,12 +186,18 @@ def get_cfo_intelligence(
     user_id: UUID,
     workspace_id: UUID,
     upload_id: UUID,
+    session_ref: tuple[str, str, str] | None = None,
     evaluation_date: date | None = None,
 ) -> dict[str, Any]:
-    upload_in, items_in = _load_eligible_snapshot(
+    upload_in, items_in = _load_consistent_snapshot(
         session, user_id=user_id, workspace_id=workspace_id, upload_id=upload_id
     )
-    return compute_cfo_intelligence(upload_in, items_in, evaluation_date=evaluation_date)
+    try:
+        intel = compute_cfo_intelligence(upload_in, items_in, evaluation_date=evaluation_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    _revalidate_delivery_authz(session, user_id=user_id, session_ref=session_ref, workspace_id=workspace_id)
+    return intel
 
 
 def get_cfo_business_brief(
@@ -122,6 +206,7 @@ def get_cfo_business_brief(
     user_id: UUID,
     workspace_id: UUID,
     upload_id: UUID,
+    session_ref: tuple[str, str, str] | None = None,
     evaluation_date: date | None = None,
 ) -> dict[str, Any]:
     intel = get_cfo_intelligence(
@@ -129,6 +214,9 @@ def get_cfo_business_brief(
         user_id=user_id,
         workspace_id=workspace_id,
         upload_id=upload_id,
+        session_ref=session_ref,
         evaluation_date=evaluation_date,
     )
-    return render_business_brief(intel)
+    brief = render_business_brief(intel)
+    _revalidate_delivery_authz(session, user_id=user_id, session_ref=session_ref, workspace_id=workspace_id)
+    return brief
