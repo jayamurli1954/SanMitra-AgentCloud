@@ -17,8 +17,9 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Phase 3B.2E database identity, persistent audit & request-scoped security integration (migrations `20261214_0004`, `0005`, `0006`, 4 `/api/v1/auth/*` endpoints mounted, unconditional atomic session+audit persistence, atomic `logout-all`): complete and merged (PR #19 at `ef606fc8`; `F-A01`–`F-A07` transferred to Phase 3B.2F; not production readiness).
 - Phase 3B.2F consolidated authentication security acceptance (`F-A01`–`F-A07`, `FA-F01`–`FA-F04`, `106/106` local & Linux backend + `21/21` Phase 2): **complete and merged** (PR #21 at `273ee52e`; all 6 Phase 3B.2 work packages formally closed; **not production readiness**).
 - Phase 3B.3 workspace management & RBAC (`3B.3A` PR #23 merged at `e8b112bc`; `3B.3B`/`3B.3C` PR #24 merged at `09d15571`, migration `20261214_0007`, 10 `/api/v1/workspaces` endpoints, `119/119` backend + `21/21` Phase 2 = `140/140`, CI run `49275538459` passed): **complete and merged** (supplementary `WR-D01` reverse-order races & `WR-D02` ASGI disconnect carried forward; **not production readiness**).
-- Phase 3B.4 agent catalogue & workspace entitlements: draft PR open on `phase3b4/agent-catalogue-entitlements` (read-only discovery + 7-check `require_entitled_agent()` guard; provisioning API gated on Founder decision `ED-01`).
-- Phases 3B.5–3B.6, 3C–3F, and Phase 4: pending separate approval.
+- Phase 3B.4 agent catalogue & workspace entitlements (`20261214_0008`, `agentcloud_entitlement_ops`, `operator_cli.py`, `ED-01`, `ED-R01`–`ED-R03`, `ED-F01`–`ED-F02`, CI run `49282943823` passed): **complete and merged** (PR #25 at `c889bd8b`; `ED-F03` residual tests added in 3B.5; **not production readiness**).
+- Phase 3B.5 customer onboarding: draft PR open on `phase3b5/customer-onboarding`.
+- Phases 3B.6, 3C–3F, and Phase 4: pending separate approval.
 
 ## Product principles
 
