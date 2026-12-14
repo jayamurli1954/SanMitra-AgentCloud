@@ -21,7 +21,8 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Phase 3B.5 customer onboarding (`GET /api/v1/onboarding/status`, idempotent `POST /api/v1/onboarding/workspace`, `ON-R01`–`ON-R03`, CI run `49285498759` passed): **complete and merged** (PR #26 at `5089287a`; **not production readiness**).
 - Phase 3B.6 platform integration & Phase 3C handover (`PI-R01`–`PI-R03` tracked): **complete and merged** (PR #27 at `47c606aa`, CI run `49290364982` passed). All Phase 3B platform foundation packages (`3B.0`–`3B.6`) are closed. **Not production readiness.**
 - Phase 3C secure financial workbook ingestion (`3C.1`–`3C.3`, migration `20261214_0009`, 9 `FORCE RLS` tables, `openpyxl==3.1.5` + `defusedxml==0.7.1`, `CD-01`–`CD-07`, `FI-R01`–`FI-R10`): **complete and merged** (PR #28 at `f251b046`, CI run `49302062596` passed; `135/135` live on prior head `a4f510f` run `49295632557`). Residual `FI-P01`–`FI-P03` carried to Phase 3F. **Not production readiness.**
-- Phase 3D CFO Intelligence & Business Brief (`3D.1`–`3D.3`, `ID-01`–`ID-08`, `DI-R01`–`DI-R07`, on-demand `Decimal` engine, 12-section UTF-8 Brief, zero new migrations/deps): draft PR open on `phase3d/cfo-intelligence-business-brief`. Phases 3E–3F and Phase 4 remain separately gated.
+- Phase 3D CFO Intelligence & Business Brief (`3D.1`–`3D.3`, `ID-01`–`ID-08`, `DI-R01`–`DI-R07`, `DI-F01`–`DI-F05`, zero new migrations/deps): **complete and merged** (PR #29 at `28ee8c21`, CI run `49309878977` passed; `142/142` live on `25c2bd6` run `49308744737`). Residual `DI-P01`–`DI-P03` preserved. **Not production readiness.**
+- Phase 3E.1 Customer Dashboard & Reports design package (`FE-01`–`FE-08`): on `phase3e/customer-dashboard-reports`. Phases 3E.2–3F and Phase 4 remain gated.
 
 ## Product principles
 
