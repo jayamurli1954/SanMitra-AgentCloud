@@ -7,7 +7,7 @@ import uuid
 import anyio
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.auth.provider import (
@@ -40,6 +40,10 @@ class SessionExpiredError(InvalidTokenError):
 
 class SessionConflictError(AuthError):
     """Raised on session ownership or original authentication timestamp conflicts."""
+
+
+class SessionRetryableError(AuthError):
+    """Raised on retryable serialization or deadlock failures (SQLSTATE 40001 / 40P01)."""
 
 
 @dataclass(frozen=True)
@@ -198,20 +202,33 @@ def verify_session_runtime_role(app_engine: Engine) -> None:
 
 
 def _translate_db_error(exc: DBAPIError) -> AuthError:
-    """Map PostgreSQL SQLSTATE + controlled error codes to safe domain exceptions."""
+    """
+    Map PostgreSQL SQLSTATE + controlled error identifiers to safe domain exceptions (DI-R05).
+    Never leaks SQL statements, parameters, credentials, or raw tokens.
+    """
     orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
     msg = str(orig or exc)
-    if "USER_NOT_ACTIVE" in msg:
-        return AccountDisabledError("Account is not active.")
-    if "USER_NOT_FOUND" in msg:
+
+    if sqlstate == "42501":
+        if "USER_NOT_ACTIVE" in msg:
+            return AccountDisabledError("Account is not active.")
+        return AuthConfigurationError("Insufficient session database privileges.")
+    if sqlstate == "P0002" and "USER_NOT_FOUND" in msg:
         return InvalidTokenError("Authenticated account was not found.")
-    if "SESSION_OWNERSHIP_CONFLICT" in msg:
+    if sqlstate == "23505" and "SESSION_OWNERSHIP_CONFLICT" in msg:
         return SessionConflictError("Session ownership conflict.")
-    if "SESSION_AUTH_TIME_MISMATCH" in msg:
-        return SessionConflictError("Session authentication timestamp mismatch.")
-    if "INVALID_" in msg or "FUTURE_AUTHENTICATED_AT" in msg:
+    if sqlstate == "22023":
+        if "SESSION_AUTH_TIME_MISMATCH" in msg:
+            return SessionConflictError("Session authentication timestamp mismatch.")
         return InvalidTokenError("Invalid session evidence.")
-    return SessionConflictError("Session operation failed.")
+    if sqlstate in ("40001", "40P01"):
+        return SessionRetryableError("Concurrent session conflict; retry required.")
+    if isinstance(exc, OperationalError) or (
+        isinstance(sqlstate, str) and (sqlstate.startswith("08") or sqlstate in ("57P01", "57P02", "57P03"))
+    ):
+        return AuthProviderUnavailableError("Session store temporarily unavailable.")
+    return AuthConfigurationError("Unexpected session storage error.")
 
 
 def _register_session_sync(
@@ -279,6 +296,7 @@ def _resolve_session_sync(
     app_engine: Engine,
     *,
     claims: VerifiedClaims,
+    expected_authenticated_at: datetime,
 ) -> ActiveSessionRecord:
     with Session(app_engine) as session:
         try:
@@ -326,6 +344,10 @@ def _resolve_session_sync(
         raise SessionRevokedError("Session has been revoked.")
     if session_status == "expired" or expires_at <= datetime.now(UTC):
         raise SessionExpiredError("Session has expired.")
+    if session_status != "active":
+        raise SessionRevokedError("Session is not in an active state.")
+    if auth_at.astimezone(UTC) != expected_authenticated_at:
+        raise SessionConflictError("Session authentication timestamp mismatch.")
     if revoked_after is not None and auth_at <= revoked_after:
         raise SessionRevokedError("Session precedes logout-all revocation cutoff.")
     if user_status in _DISABLED_STATUSES:
@@ -429,6 +451,9 @@ async def register_session_from_access_token(
     """
     Verify JWT + authoritative provider user state, validate session_created_at,
     and register (or idempotently resolve) an active application session (IS-03 / D-IMP05).
+
+    Contract (DI-R03): Requires a previously synchronized local `public.users` row created
+    via Phase 3B.2C (`sync_identity_from_access_token`). Does NOT implicitly create users.
     """
     claims = await provider.verify_access_token(access_token)
     auth_at = _require_canonical_session_created_at(claims, clock_skew_seconds=clock_skew_seconds)
@@ -450,11 +475,22 @@ async def resolve_session_from_access_token(
     *,
     provider: AuthProvider,
     app_engine: Engine,
+    clock_skew_seconds: int = 30,
 ) -> ActiveSessionRecord:
-    """Verify JWT and resolve active, non-revoked, non-expired session under lock (IS-03 / D-IMP02)."""
+    """
+    Verify JWT, validate authoritative `session_created_at` (DI-R01), and resolve
+    an active, non-revoked, non-expired session under lock (IS-03 / D-IMP02).
+    """
     claims = await provider.verify_access_token(access_token)
+    expected_auth_at = _require_canonical_session_created_at(
+        claims, clock_skew_seconds=clock_skew_seconds
+    )
     return await anyio.to_thread.run_sync(
-        lambda: _resolve_session_sync(app_engine, claims=claims)
+        lambda: _resolve_session_sync(
+            app_engine,
+            claims=claims,
+            expected_authenticated_at=expected_auth_at,
+        )
     )
 
 
@@ -464,13 +500,15 @@ async def logout_session_from_access_token(
     provider: AuthProvider,
     app_engine: Engine,
     reason: str = "user_logout",
+    clock_skew_seconds: int = 30,
 ) -> SessionRevocationResult:
     """
-    Commit immediate local revocation (including pre-registration tombstone per D-IMP01),
-    then perform best-effort bounded provider logout. Provider failure never restores local access.
+    Validate authoritative `session_created_at` (DI-R02), commit immediate local revocation
+    (including pre-registration tombstone per D-IMP01), then perform best-effort bounded
+    provider logout. Provider failure never restores local access.
     """
     claims = await provider.verify_access_token(access_token)
-    auth_at = claims.session_created_at.astimezone(UTC) if claims.session_created_at else None
+    auth_at = _require_canonical_session_created_at(claims, clock_skew_seconds=clock_skew_seconds)
 
     outcome = await anyio.to_thread.run_sync(
         lambda: _revoke_session_sync(

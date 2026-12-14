@@ -39,10 +39,10 @@
 
 ## 3. Verification Summary
 
-- **Local Backend Suite (`backend/.venv` + PG16 `agentcloud_test`):** **`82 passed, 0 failed, 0 skipped, 0 warnings`** (`11.18s`)
-  - Breakdown: 11 foundation + 15 RLS + 21 Phase 3B.2B auth + 24 Phase 3B.2C auth sync + **11 Phase 3B.2D session management tests**.
-- **Phase 2 Synthetic PoC Regression:** **`21 passed, 0 failed`** (`2.03s`).
-- **Total Local Passing Tests:** **`103 passed, 0 failed, 0 skipped`**.
+- **Local Backend Suite (`backend/.venv` + PG16 `agentcloud_test`):** **`87 passed, 0 failed, 0 skipped, 0 warnings`** (`12.04s`)
+  - Breakdown: 11 foundation + 15 RLS + 21 Phase 3B.2B auth + 24 Phase 3B.2C auth sync + **16 Phase 3B.2D session management tests** (covering `DI-R01`–`DI-R08`, `D-IMP01`–`D-IMP05`, and all 37 approved scenarios — see `22_Phase_3B2D_Independent_Implementation_Review_Response.md`).
+- **Phase 2 Synthetic PoC Regression:** **`21 passed, 0 failed`** (`2.20s`).
+- **Total Local Passing Tests:** **`108 passed, 0 failed, 0 skipped`**.
 - **Dependency Integrity & Audits:** `pip check` clean; `pip-audit` (runtime lock, dev lock, installed `.venv`) **0 vulnerabilities**.
 - **Additional Expenditure:** **₹0 / $0**.
 - **PR State:** **Draft PR**, unmerged; **Phase 3B.2E not started**.

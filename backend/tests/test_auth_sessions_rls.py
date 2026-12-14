@@ -2,12 +2,14 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import os
+import threading
+import time
 import uuid
 
 import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.auth.local_test_provider import LocalTestAuthProvider
@@ -21,9 +23,11 @@ from app.auth.sessions import (
     LogoutAllResult,
     SessionConflictError,
     SessionExpiredError,
+    SessionRetryableError,
     SessionRevocationResult,
     SessionRevokedError,
     _require_canonical_session_created_at,
+    _translate_db_error,
     logout_all_sessions_from_access_token,
     logout_session_from_access_token,
     register_session_from_access_token,
@@ -290,7 +294,7 @@ def test_auth_time_mismatch_and_null_malformed_and_7d_constraint(pg_engines) -> 
     with pytest.raises(SessionConflictError, match="mismatch"):
         asyncio.run(register_session_from_access_token(tok_bad_ts, provider=provider, app_engine=app_engine))
 
-    # SD-R04: NULL lifetime, 0, 604801, NULL/blank identifiers, and non-finite timestamps rejected.
+    # SD-R04 / DI-R06: Exact DataError + SQLSTATE 22023 assertions (no broad Exception catch).
     with Session(app_engine) as s:
         for stmt in (
             "SELECT * FROM public.register_auth_session('local_test', :sub, 'sid-null', now(), NULL)",
@@ -299,8 +303,12 @@ def test_auth_time_mismatch_and_null_malformed_and_7d_constraint(pg_engines) -> 
             "SELECT * FROM public.register_auth_session('local_test', :sub, '   ', now(), 3600)",
             "SELECT * FROM public.register_auth_session('local_test', :sub, 'sid-inf', 'infinity'::timestamptz, 3600)",
         ):
-            with pytest.raises(DBAPIError if False else Exception):
+            with pytest.raises(DataError) as exc_info:
                 s.execute(text(stmt).bindparams(sub=sub))
+            sqlstate = getattr(exc_info.value.orig, "sqlstate", None) or getattr(
+                exc_info.value.orig, "pgcode", None
+            )
+            assert sqlstate == "22023"
             s.rollback()
 
     # SD-02: DB CHECK constraint blocks > 604800s direct insert.
@@ -502,3 +510,172 @@ def test_disabled_and_unverified_users_blocked_d_imp05(pg_engines) -> None:
     tok_u, _ = _mint(provider, subject=sub_u, email=em_u, email_confirmed=False, session_created_at=now, issued_at=now)
     with pytest.raises(EmailNotVerifiedError):
         asyncio.run(register_session_from_access_token(tok_u, provider=provider, app_engine=app_engine))
+
+
+def test_db_error_classification_di_r05() -> None:
+    class _FakeOrig(Exception):
+        def __init__(self, sqlstate: str, msg: str):
+            super().__init__(msg)
+            self.sqlstate = sqlstate
+
+    def _err(sqlstate: str, msg: str, cls=DBAPIError) -> DBAPIError:
+        return cls("stmt", {}, _FakeOrig(sqlstate, msg))
+
+    assert isinstance(_translate_db_error(_err("42501", "USER_NOT_ACTIVE")), AccountDisabledError)
+    assert isinstance(_translate_db_error(_err("42501", "permission denied")), AuthConfigurationError)
+    assert isinstance(_translate_db_error(_err("P0002", "USER_NOT_FOUND")), InvalidTokenError)
+    assert isinstance(_translate_db_error(_err("23505", "SESSION_OWNERSHIP_CONFLICT")), SessionConflictError)
+    assert isinstance(_translate_db_error(_err("22023", "SESSION_AUTH_TIME_MISMATCH")), SessionConflictError)
+    assert isinstance(_translate_db_error(_err("22023", "INVALID_PROVIDER_SESSION_ID")), InvalidTokenError)
+    assert isinstance(_translate_db_error(_err("40001", "serialization failure")), SessionRetryableError)
+    assert isinstance(_translate_db_error(_err("40P01", "deadlock detected")), SessionRetryableError)
+    assert isinstance(
+        _translate_db_error(_err("08006", "connection failure", OperationalError)),
+        AuthProviderUnavailableError,
+    )
+    assert isinstance(_translate_db_error(_err("XX000", "internal error")), AuthConfigurationError)
+
+
+@_PG_SKIP
+def test_resolve_and_logout_validate_session_created_at_di_r01_di_r02(pg_engines) -> None:
+    _, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    _, sub, em = _create_user(auth_sync_engine)
+    t1 = (datetime.now(UTC) - timedelta(minutes=10)).replace(microsecond=0)
+    t2 = (datetime.now(UTC) - timedelta(minutes=4)).replace(microsecond=0)
+    now_iat = datetime.now(UTC).replace(microsecond=0)
+    tok_valid, sid = _mint(provider, subject=sub, email=em, session_created_at=t1, issued_at=now_iat)
+    asyncio.run(register_session_from_access_token(tok_valid, provider=provider, app_engine=app_engine))
+
+    # DI-R01: resolve rejects missing or mismatched session_created_at.
+    tok_missing, _ = _mint(
+        provider, subject=sub, email=em, session_id=sid, omit_session_created_at=True, issued_at=now_iat
+    )
+    with pytest.raises(InvalidTokenError, match="session_created_at"):
+        asyncio.run(resolve_session_from_access_token(tok_missing, provider=provider, app_engine=app_engine))
+
+    tok_mismatch, _ = _mint(
+        provider, subject=sub, email=em, session_id=sid, session_created_at=t2, issued_at=now_iat
+    )
+    with pytest.raises(SessionConflictError, match="mismatch"):
+        asyncio.run(resolve_session_from_access_token(tok_mismatch, provider=provider, app_engine=app_engine))
+
+    # DI-R02: logout rejects missing session_created_at before any DB write.
+    tok_pre_missing, sid_pre = _mint(
+        provider, subject=sub, email=em, omit_session_created_at=True, issued_at=now_iat
+    )
+    with pytest.raises(InvalidTokenError, match="session_created_at"):
+        asyncio.run(logout_session_from_access_token(tok_pre_missing, provider=provider, app_engine=app_engine))
+
+
+@_PG_SKIP
+def test_register_requires_synced_local_user_di_r03(pg_engines) -> None:
+    _, app_engine, _ = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    unseen_sub = str(uuid.uuid4())
+    tok, _ = _mint(provider, subject=unseen_sub, email=f"unseen-{uuid.uuid4().hex[:6]}@example.test")
+    with pytest.raises(InvalidTokenError, match="not found"):
+        asyncio.run(register_session_from_access_token(tok, provider=provider, app_engine=app_engine))
+
+
+@_PG_SKIP
+def test_deterministic_concurrency_and_lock_wait_cutoff_di_r04(pg_engines) -> None:
+    migrator, app_engine, auth_sync_engine = pg_engines
+    provider = LocalTestAuthProvider(environment="test")
+    uid, sub, em = _create_user(auth_sync_engine)
+    now = datetime.now(UTC).replace(microsecond=0)
+
+    # 1. Concurrent repeated registration for same user/session -> single session_id.
+    sid_same = str(uuid.uuid4())
+    tok_same, _ = _mint(provider, subject=sub, email=em, session_id=sid_same, session_created_at=now, issued_at=now)
+    barrier1 = threading.Barrier(2)
+
+    def _reg_same(_: int) -> uuid.UUID:
+        barrier1.wait()
+        return asyncio.run(
+            register_session_from_access_token(tok_same, provider=provider, app_engine=app_engine)
+        ).session_id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sids = list(pool.map(_reg_same, range(2)))
+    assert sids[0] == sids[1]
+
+    # 2. Concurrent registration vs single-session logout -> after both finish, session MUST be revoked.
+    sid_race = str(uuid.uuid4())
+    tok_race, _ = _mint(provider, subject=sub, email=em, session_id=sid_race, session_created_at=now, issued_at=now)
+    barrier2 = threading.Barrier(2)
+
+    def _race_reg() -> str:
+        barrier2.wait()
+        try:
+            asyncio.run(register_session_from_access_token(tok_race, provider=provider, app_engine=app_engine))
+            return "registered"
+        except SessionRevokedError:
+            return "revoked"
+
+    def _race_logout() -> str:
+        barrier2.wait()
+        return asyncio.run(logout_session_from_access_token(tok_race, provider=provider, app_engine=app_engine)).outcome
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_reg = pool.submit(_race_reg)
+        f_log = pool.submit(_race_logout)
+        f_reg.result()
+        assert f_log.result() in ("revoked", "already_revoked")
+
+    with pytest.raises(SessionRevokedError):
+        asyncio.run(resolve_session_from_access_token(tok_race, provider=provider, app_engine=app_engine))
+    with pytest.raises(SessionRevokedError):
+        asyncio.run(register_session_from_access_token(tok_race, provider=provider, app_engine=app_engine))
+
+    # 3. Logout-all waiting on user-row lock MUST capture post-lock clock_timestamp() (SD-R02 / DI-R04).
+    lock_conn = migrator.connect()
+    tx = lock_conn.begin()
+    try:
+        lock_conn.execute(text("SELECT id FROM public.users WHERE id = :uid FOR UPDATE").bindparams(uid=uid))
+        tok_la, _ = _mint(provider, subject=sub, email=em, session_created_at=now, issued_at=now)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                lambda: asyncio.run(
+                    logout_all_sessions_from_access_token(tok_la, provider=provider, app_engine=app_engine)
+                )
+            )
+            time.sleep(0.15)
+            release_time = datetime.now(UTC)
+            tx.commit()
+            future.result()
+    finally:
+        lock_conn.close()
+
+    with Session(migrator) as s:
+        cutoff = s.execute(
+            text("SELECT session_revoked_after FROM public.users WHERE id = :uid").bindparams(uid=uid)
+        ).scalar_one()
+    assert cutoff >= release_time - timedelta(milliseconds=50)
+
+
+@_PG_SKIP
+def test_revoke_auth_session_single_overload_and_grants_di_r08(pg_engines) -> None:
+    migrator, _, _ = pg_engines
+    with Session(migrator) as s:
+        rows = s.execute(
+            text(
+                """
+                SELECT pg_catalog.pg_get_function_identity_arguments(p.oid) AS args,
+                       pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                       pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') AS pub_exec,
+                       pg_catalog.has_function_privilege('agentcloud_auth_sync', p.oid, 'EXECUTE') AS sync_exec,
+                       pg_catalog.has_function_privilege('agentcloud_app', p.oid, 'EXECUTE') AS app_exec
+                FROM pg_catalog.pg_proc AS p
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public' AND p.proname = 'revoke_auth_session'
+                """
+            )
+        ).all()
+    assert len(rows) == 1
+    args, owner, pub_exec, sync_exec, app_exec = rows[0]
+    assert args == "p_auth_provider text, p_provider_subject text, p_provider_session_id text, p_reason text, p_authenticated_at timestamp with time zone"
+    assert owner == "agentcloud_security_definer"
+    assert pub_exec is False
+    assert sync_exec is False
+    assert app_exec is True
