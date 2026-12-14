@@ -8,3 +8,6 @@ psycopg[binary]==3.3.10
 # Phase 3B.2B authentication foundation (approved Option A).
 PyJWT[crypto]==2.15.1
 httpx2==2.18.1
+# Phase 3C secure financial workbook ingestion (approved CD-01).
+openpyxl==3.1.5
+defusedxml==0.7.1
