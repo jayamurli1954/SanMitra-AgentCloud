@@ -1,6 +1,6 @@
 # SanMitra AgentCloud Plans
 
-Phase 0–2, Phase 3A, Phase 3B.0, **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI)**, **Phase 3B.2A (Authentication architecture)**, **Phase 3B.2B (Authentication foundation)**, **Nine-Agent Legal AI Workforce Plan (PR #13)**, and **Phase 3B.2C (Identity lifecycle management)** are complete and merged. **Phase 3B.2D (Session management)** is next, pending separate founder authorization. Subsequent subphases (3B.2D–3B.6) and Phases 3C–4 remain separately gated.
+Phase 0–2, Phase 3A, Phase 3B.0, **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI)**, **Phase 3B.2A (Authentication architecture)**, **Phase 3B.2B (Authentication foundation)**, **Nine-Agent Legal AI Workforce Plan (PR #13)**, **Phase 3B.2C (Identity lifecycle management)**, and **Phase 3B.2D (Session management, `auth_sessions` migration `20261214_0003`)** are complete and merged. **Phase 3B.2E (Database identity & request-scoped security integration)** is next, pending separate founder authorization. Subsequent subphases (3B.2E–3B.6) and Phases 3C–4 remain separately gated.
 
 | Phase | Objective | Status / exit gate |
 |---|---|---|
@@ -13,7 +13,8 @@ Phase 0–2, Phase 3A, Phase 3B.0, **Phase 3B.1 (PostgreSQL schema, RLS, and Lin
 | 3B.2A | Authentication architecture, Supabase feasibility, threat model, ADRs | Complete and merged (PR #9 merged at `e9fc03f9`, commit `62faf33c`, Linux CI run `48797626733` passed 2/2; `ADR-013`–`ADR-016` approved; `AR-01`–`AR-08` & `FC-01`–`FC-06` addressed) |
 | 3B.2B | Authentication foundation (`AuthProvider`, JWT verifier, `httpx2`, deps) | Complete and merged (PR #11 merged at `2bd6718c`, commit `539f3ef1`, Linux CI run `48839548686` passed 2/2; 47/47 backend + 21/21 Phase 2 tests; `IR-01`–`IR-07` & `FR-01`–`FR-04` closed; no routes mounted; not production readiness) |
 | 3B.2C | Identity lifecycle management (`sync.py`, same-session role check, 409 collision, `SR-07`) | **Complete and merged** (PR #14 merged at `eb44be04`, head `341fd39f`, Linux CI run `49204256050` passed 2/2; `71/71` local & Linux backend + `21/21` Phase 2; `IC-01`–`IC-07` & `FC-C01`–`FC-C03` closed; no routes mounted; not production readiness) |
-| 3B.2D–3B.6 | Sessions (`IS-03`), PG identity integration & audit events, frontend, acceptance | Pending separate authorization (`IS-03`–`IS-05`, `SR-07`, `C-01`–`C-06`, persistent `audit_events`, live Supabase hook & freshness gates carried forward) |
+| 3B.2D | Session management (`auth_sessions` migration `20261214_0003`, 4 `SECURITY DEFINER` fns, `IS-03`) | **Complete and merged** (Stage 1 PR #16 merged at `fca31c0b`; Stage 2 PR #17 merged at `92859214`, head `4cc8a6c7`, Linux CI run `49217883707` passed 2/2; `88/88` local & Linux backend + `21/21` Phase 2; `SD-01`–`SD-05`, `SD-R01`–`SD-R10`, `D-IMP01`–`D-IMP05`, `DI-R01`–`DI-R08`, `FA-D01`–`FA-D03` closed; no routes mounted; not production readiness) |
+| 3B.2E–3B.6 | PG identity & request-scoped integration, audit events, logout-all review, frontend, acceptance | Pending separate authorization (`IS-03`–`IS-05`, `SR-07`, `C-01`–`C-06`, persistent `audit_events`, `FA-D03` logout-all review, live Supabase hook & freshness gates carried forward) |
 | 3C | Secure workbook ingestion | Pending separate authorization; must close Phase 2 ingestion security requirements |
 | 3D | Financial intelligence and Business Brief | Pending separate authorization; must close Phase 2 financial classification and reconciliation requirements |
 | 3E | Customer dashboard and reports | Pending separate authorization |

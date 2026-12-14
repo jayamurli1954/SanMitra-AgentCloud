@@ -1,7 +1,9 @@
 # Phase 3B.2D Stage 2 Implementation Report — Session Management (`IS-03`)
 
-**Status:** **Draft PR Open for Independent Review (Do Not Merge / Do Not Start Phase 3B.2E)**  
-**Branch:** `phase3b2/session-management-implementation`  
+**Status:** **Formally Closed** — Merged via PR #17 at `92859214f48db9839bff14f67998ce7c60c3c425` (`2026-12-14T05:15:47Z`)  
+**Final Tested Implementation SHA:** `4cc8a6c7c609d12b7ace51a85e6bede8e273ce01`  
+**Linux CI Run:** [49217883707](https://github.com/jayamurli1954/SanMitra-AgentCloud/actions/runs/49217883707) (`python-syntax` 6s + `postgres-rls-integration` 58s: **`88 passed in 2.89s`**)  
+**Branch:** `phase3b2/session-management-implementation` (merged and deleted)  
 **Stage 1 Merge SHA / Baseline `main`:** `fca31c0b71f13641577fd1ff602dc16029d31023` (PR #16 merged `2026-12-14T05:00:27Z`)  
 **Actual Migration Revision:** `20261214_0003` (revises `20261211_0002`)  
 **Date:** 14 December 2026  
@@ -46,4 +48,4 @@
 - **Dependency Integrity & Audits:** `pip check` clean; `pip-audit` (runtime lock, dev lock, installed `.venv`) **0 vulnerabilities (3/3)**.
 - **Logout-All Authorization Boundary (`FA-D03`):** `logout_all_sessions_from_access_token()` currently verifies the provider JWT without requiring an active local session, allowing repeated `logout-all` calls from a locally revoked (but unexpired) provider token. Documented as a mandatory **Phase 3B.2E** endpoint authorization & replay-review gate before route mounting.
 - **Additional Expenditure:** **₹0 / $0**.
-- **PR State:** **Draft PR**, unmerged; **Phase 3B.2E not started**.
+- **PR State:** **Formally Closed** — PR #17 merged at **`92859214f48db9839bff14f67998ce7c60c3c425`** (`2026-12-14T05:15:47Z`); **Phase 3B.2E not started** (not production authentication readiness).
