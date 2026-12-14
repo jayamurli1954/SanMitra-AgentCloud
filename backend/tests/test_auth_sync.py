@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
 import uuid
@@ -432,3 +433,102 @@ def test_auth_sync_role_cannot_select_users_directly(pg_sync_engines) -> None:
         with pytest.raises(ProgrammingError):
             session.execute(text("SELECT id FROM public.users LIMIT 1"))
         session.rollback()
+
+
+def test_sync_provider_failure_propagates_safely() -> None:
+    class _FailingProvider:
+        async def verify_access_token(self, token: str):
+            return _sample_claims()
+
+        async def fetch_verified_user_state(self, access_token: str):
+            raise AuthProviderUnavailableError("upstream timeout detail")
+
+        async def revoke_provider_session(self, access_token: str, *, scope: str = "local") -> bool:
+            return False
+
+        async def aclose(self) -> None:
+            return None
+
+    dummy_engine = create_engine("sqlite:///:memory:")
+    try:
+        with pytest.raises(AuthProviderUnavailableError) as exc_info:
+            asyncio.run(
+                sync_identity_from_access_token(
+                    "tok",
+                    provider=_FailingProvider(),
+                    auth_sync_engine=dummy_engine,
+                    app_engine=dummy_engine,
+                )
+            )
+        http_exc = auth_error_to_http_exception(exc_info.value)
+        assert http_exc.status_code == 503
+        assert http_exc.detail == "Authentication provider unavailable."
+    finally:
+        dummy_engine.dispose()
+
+
+def test_sync_database_transaction_failure_fails_safely() -> None:
+    # SQLite lacks public.upsert_identity_user(), deterministically triggering a DBAPIError.
+    dummy_engine = create_engine("sqlite:///:memory:")
+    try:
+        with pytest.raises(IdentitySyncError) as exc_info:
+            upsert_verified_identity(dummy_engine, user_state=_sample_user_state())
+        http_exc = auth_error_to_http_exception(exc_info.value)
+        assert http_exc.status_code == 500
+        assert http_exc.detail == "Authentication service error."
+    finally:
+        dummy_engine.dispose()
+
+
+@_PG_INTEGRATION_SKIP
+def test_concurrent_identity_sync_is_idempotent(pg_sync_engines) -> None:
+    _, app_engine, auth_sync_engine = pg_sync_engines
+    provider = LocalTestAuthProvider(environment="test")
+    email = _unique_email("concurrent-same")
+    subject = str(uuid.uuid4())
+    token = provider.mint_test_token(subject=subject, email=email, email_confirmed=True)
+
+    def _run_sync(_: int) -> uuid.UUID:
+        return asyncio.run(
+            sync_identity_from_access_token(
+                token,
+                provider=provider,
+                auth_sync_engine=auth_sync_engine,
+                app_engine=app_engine,
+            )
+        ).user_id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(_run_sync, range(2)))
+
+    assert results[0] == results[1]
+
+
+@_PG_INTEGRATION_SKIP
+def test_concurrent_email_collision_allows_exactly_one(pg_sync_engines) -> None:
+    _, app_engine, auth_sync_engine = pg_sync_engines
+    provider = LocalTestAuthProvider(environment="test")
+    shared_email = _unique_email("concurrent-collision")
+    tokens = [
+        provider.mint_test_token(subject=str(uuid.uuid4()), email=shared_email, email_confirmed=True),
+        provider.mint_test_token(subject=str(uuid.uuid4()), email=shared_email.upper(), email_confirmed=True),
+    ]
+
+    def _attempt(tok: str) -> str:
+        try:
+            asyncio.run(
+                sync_identity_from_access_token(
+                    tok,
+                    provider=provider,
+                    auth_sync_engine=auth_sync_engine,
+                    app_engine=app_engine,
+                )
+            )
+            return "ok"
+        except IdentityConflictError:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = sorted(pool.map(_attempt, tokens))
+
+    assert outcomes == ["conflict", "ok"]
