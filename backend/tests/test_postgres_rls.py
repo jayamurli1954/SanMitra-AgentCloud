@@ -374,7 +374,10 @@ def test_sr02_and_fr02_membership_discovery_and_mismatched_context_denied(pg_eng
         assert session.query(Workspace).all() == []
         assert session.query(AgentEntitlement).all() == []
         assert session.query(AuditEvent).all() == []
-        assert session.query(Workspace).filter(Workspace.id == ws_b).update({"name": "Pwned"}) == 0
+        with pytest.raises(ProgrammingError):
+            session.query(Workspace).filter(Workspace.id == ws_b).update({"name": "Pwned"})
+        session.rollback()
+        set_transaction_tenant_context(session, user_id=uid_a, workspace_id=ws_b)
         with pytest.raises(ProgrammingError):
             session.execute(
                 text(
@@ -444,26 +447,24 @@ def test_fr03_owner_only_workspace_configuration_updates(pg_engines) -> None:
         )
         session.commit()
 
-    # Non-owner active member can SELECT the workspace, but CANNOT UPDATE workspace config.
+    # Non-owner active member can SELECT the workspace, but direct UPDATE is revoked (0007 / WD-03).
     with Session(app_engine) as session:
         set_transaction_tenant_context(session, user_id=analyst_id, workspace_id=ws_id)
         assert session.query(Workspace).filter(Workspace.id == ws_id).one().name == "Owner Config Co"
-        assert (
-            session.query(Workspace)
-            .filter(Workspace.id == ws_id)
-            .update({"name": "Analyst Overwrite"})
-            == 0
-        )
-        session.commit()
+        with pytest.raises(ProgrammingError):
+            session.query(Workspace).filter(Workspace.id == ws_id).update({"name": "Analyst Overwrite"})
+        session.rollback()
 
-    # Owner CAN update workspace config.
+    # Owner direct UPDATE is also revoked (all mutations go through update_workspace_details()).
     with Session(app_engine) as session:
         set_transaction_tenant_context(session, user_id=owner_id, workspace_id=ws_id)
-        assert (
-            session.query(Workspace)
-            .filter(Workspace.id == ws_id)
-            .update({"name": "Owner Updated Co"})
-            == 1
+        with pytest.raises(ProgrammingError):
+            session.query(Workspace).filter(Workspace.id == ws_id).update({"name": "Owner Direct"})
+        session.rollback()
+        set_transaction_tenant_context(session, user_id=owner_id, workspace_id=ws_id)
+        session.execute(
+            text("SELECT public.update_workspace_details(:wid, :name, NULL, NULL, NULL)"),
+            {"wid": str(ws_id), "name": "Owner Updated Co"},
         )
         session.commit()
 
