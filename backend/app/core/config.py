@@ -21,6 +21,7 @@ class Settings:
     auth_jwks_refresh_cooldown_seconds: int = 10
     auth_clock_skew_seconds: int = 30
     auth_access_token_max_ttl_seconds: int = 600
+    auth_session_max_lifetime_seconds: int = 604_800
     auth_http_timeout_seconds: float = 5.0
     auth_jwks_max_bytes: int = 262_144
 
@@ -39,6 +40,11 @@ def validate_auth_settings(settings: Settings) -> None:
         raise ValueError("AUTH_CLOCK_SKEW_SECONDS must be between 0 and 30")
     if settings.auth_access_token_max_ttl_seconds <= 0:
         raise ValueError("AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS must be positive")
+    if (
+        settings.auth_session_max_lifetime_seconds <= 0
+        or settings.auth_session_max_lifetime_seconds > 604_800
+    ):
+        raise ValueError("AUTH_SESSION_MAX_LIFETIME_SECONDS must be between 1 and 604800")
     if settings.auth_jwks_cache_ttl_seconds <= 0:
         raise ValueError("AUTH_JWKS_CACHE_TTL_SECONDS must be positive")
 
@@ -63,6 +69,9 @@ def get_settings() -> Settings:
         auth_clock_skew_seconds=int(os.getenv("AUTH_CLOCK_SKEW_SECONDS", "30")),
         auth_access_token_max_ttl_seconds=int(
             os.getenv("AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS", "600")
+        ),
+        auth_session_max_lifetime_seconds=int(
+            os.getenv("AUTH_SESSION_MAX_LIFETIME_SECONDS", "604800")
         ),
         auth_http_timeout_seconds=float(os.getenv("AUTH_HTTP_TIMEOUT_SECONDS", "5.0")),
         auth_jwks_max_bytes=int(os.getenv("AUTH_JWKS_MAX_BYTES", "262144")),

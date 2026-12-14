@@ -11,6 +11,19 @@ from app.auth.provider import (
     VerifiedClaims,
     VerifiedUserState,
 )
+from app.auth.sessions import (
+    ActiveSessionRecord,
+    LogoutAllResult,
+    SessionConflictError,
+    SessionExpiredError,
+    SessionRevocationResult,
+    SessionRevokedError,
+    logout_all_sessions_from_access_token,
+    logout_session_from_access_token,
+    register_session_from_access_token,
+    resolve_session_from_access_token,
+    verify_session_runtime_role,
+)
 from app.auth.supabase_provider import SupabaseAuthProvider
 from app.auth.sync import (
     AccountDisabledError,
@@ -29,6 +42,7 @@ from app.auth.sync import (
 
 __all__ = [
     "AccountDisabledError",
+    "ActiveSessionRecord",
     "AuthConfigurationError",
     "AuthError",
     "AuthProvider",
@@ -38,7 +52,12 @@ __all__ = [
     "IdentitySyncError",
     "InvalidTokenError",
     "LocalTestAuthProvider",
+    "LogoutAllResult",
     "RegistrationSyncResult",
+    "SessionConflictError",
+    "SessionExpiredError",
+    "SessionRevocationResult",
+    "SessionRevokedError",
     "SupabaseAuthProvider",
     "SyncedIdentity",
     "VerifiedClaims",
@@ -49,7 +68,12 @@ __all__ = [
     "get_auth_provider",
     "get_bearer_token",
     "get_verified_claims",
+    "logout_all_sessions_from_access_token",
+    "logout_session_from_access_token",
+    "register_session_from_access_token",
+    "resolve_session_from_access_token",
     "sync_identity_from_access_token",
     "sync_pending_registration_state",
     "verify_auth_sync_role",
+    "verify_session_runtime_role",
 ]

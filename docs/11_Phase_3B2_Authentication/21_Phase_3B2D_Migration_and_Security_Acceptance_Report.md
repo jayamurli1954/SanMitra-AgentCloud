@@ -1,0 +1,57 @@
+# Phase 3B.2D Migration and Security Acceptance Report
+
+**Status:** **Draft PR Open — Awaiting Independent Review & Linux CI Verification**  
+**Revision:** `20261214_0003` (revises `20261211_0002`)  
+**Date:** 14 December 2026  
+**Additional Expenditure:** **₹0 / $0**
+
+---
+
+## 1. Controlled Migration Sequence Evidence (`PART E`)
+
+1. **`agentcloud_test` Roundtrip (Executed First):**
+   - `alembic upgrade head` (`20261211_0002 -> 20261214_0003`): **PASS**
+   - `alembic downgrade 20261211_0002`: **PASS**
+   - `alembic upgrade head` (`20261211_0002 -> 20261214_0003`): **PASS**
+   - Full `pytest` suite (`82/82` passed, 0 failed, 0 skipped, 0 warnings): **PASS**
+2. **`agentcloud_dev` Upgrade (Executed Only After `agentcloud_test` Acceptance):**
+   - `alembic upgrade head` (`20261211_0002 -> 20261214_0003`): **PASS**
+3. **Production:** Untouched (never run destructive downgrade on production or databases retaining revocation state).
+
+---
+
+## 2. Standalone PostgreSQL 16 Security Preflight (`PREFLIGHT_OK`)
+
+```text
+OK dev_migrator: role=agentcloud_migrator db=agentcloud_dev alembic=20261214_0003 force_rls_tables=6 super=False bypassrls=False
+OK dev_runtime: role=agentcloud_app db=agentcloud_dev super=False bypassrls=False
+OK dev_runtime: verify_session_runtime_role passed
+OK test_migrator: role=agentcloud_migrator db=agentcloud_test alembic=20261214_0003 force_rls_tables=6 super=False bypassrls=False
+OK test_app: role=agentcloud_app db=agentcloud_test super=False bypassrls=False
+OK test_app: verify_session_runtime_role passed
+OK test_auth_sync: role=agentcloud_auth_sync db=agentcloud_test super=False bypassrls=False
+OK test_auth_sync: verify_auth_sync_role passed
+PREFLIGHT_OK
+```
+
+- All 6 tenant/auth tables enforce `ENABLE + FORCE ROW LEVEL SECURITY`: `users`, `workspaces`, `workspace_memberships`, `agent_entitlements`, `audit_events`, `auth_sessions`.
+- Zero direct `SELECT/INSERT/UPDATE/DELETE` privileges on `public.auth_sessions` for `agentcloud_app` or `agentcloud_auth_sync` (`SD-R08`).
+- `ON DELETE RESTRICT` FK verified (`confdeltype = 'r'`, `SD-R06`).
+- Partial index `ix_auth_sessions_expires_at` (`WHERE (status = 'active'::text)`) verified in PostgreSQL & SQLAlchemy model (`SD-R09`).
+
+---
+
+## 3. Deviation Note
+
+- **`revoke_auth_session()` optional 5th parameter:** Added `p_authenticated_at timestamptz DEFAULT NULL` to satisfy **`D-IMP01`** (logout-before-registration terminal tombstone preserving original provider `session_created_at` without adding any new table or unapproved schema object). Zero other deviations from the approved Stage 1 SQL.
+
+---
+
+## 4. Environment, Dependency & Hygiene Checks
+
+- **`pip check`:** `No broken requirements found.`
+- **`pip-audit` (runtime lock, dev lock, installed `.venv`):** **0 vulnerabilities** across all 3.
+- **`backend/.env`:** Gitignored (`.gitignore:2:.env`), untracked, NTFS ACL protected (`AreAccessRulesProtected: True`; `SYSTEM`, `Administrators`, `Muralidhar` Full Control only).
+- **Routes mounted:** Verified zero `/api/v1/auth/*` routes mounted via `app.openapi()["paths"]`.
+- **Preserved deferred gates:** Persistent `audit_events` & mounted `/api/v1/auth/*` routes (**Phase 3B.2E**), live Supabase Custom Access Token Hook (`auth.sessions.created_at`), email-verification freshness, physical user deletion/anonymisation policy, `IS-05`, and `C-01`–`C-06`.
+- **Linux CI:** Recorded on draft PR upon push.
