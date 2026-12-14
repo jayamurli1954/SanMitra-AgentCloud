@@ -426,6 +426,7 @@ def test_onr01_concurrent_onboarding_idempotency_and_onr02_graceful_omission(pg_
 
     monkeypatch.setattr(onb_service, "list_workspace_agents", _fake_404)
     with Session(app_engine) as s:
+        set_transaction_tenant_context(s, user_id=uid)
         st = onb_service.get_onboarding_status(s, actor_user_id=uid)
         assert st.stage == "workspace_required"
         assert st.workspaces == []
