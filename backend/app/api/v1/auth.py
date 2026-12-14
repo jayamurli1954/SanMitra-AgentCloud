@@ -150,6 +150,8 @@ async def create_or_refresh_session(
     except AuthAuditPersistenceError as exc:
         raise _map_auth_http_error(exc) from exc
 
+    # FE-02: Atomic session registration + mandatory audit inside ONE DB transaction.
+    # If audit insert fails, BOTH roll back — zero unaudited active session is ever visible.
     try:
         active = await register_session_from_access_token(
             token,
@@ -157,45 +159,21 @@ async def create_or_refresh_session(
             app_engine=app_engine,
             max_lifetime_seconds=settings.auth_session_max_lifetime_seconds,
             clock_skew_seconds=settings.auth_clock_skew_seconds,
+            emit_audit=True,
         )
     except AuthError as exc:
         http_exc = _map_auth_http_error(exc)
-        await emit_auth_audit_event(
-            app_engine,
-            event_type="auth.session.denied",
-            outcome="denied",
-            actor_type="user",
-            actor_user_id=identity.user_id,
-            target_type="auth_session",
-            metadata={"reason_code": type(exc).__name__, "http_status": http_exc.status_code},
-        )
-        raise http_exc from exc
-
-    # EI-R03: Mandatory audit persistence; compensate by revoking session if audit fails.
-    try:
-        await emit_auth_audit_event(
-            app_engine,
-            event_type="auth.session.created",
-            outcome="success",
-            actor_type="user",
-            actor_user_id=identity.user_id,
-            target_type="auth_session",
-            target_id=active.session_id,
-            metadata={"provider": active.provider, "session_outcome": "active"},
-            fail_closed=True,
-        )
-    except AuthAuditPersistenceError as exc:
-        try:
-            await logout_session_from_access_token(
-                token,
-                provider=provider,
-                app_engine=app_engine,
-                reason="audit_persistence_failure",
-                clock_skew_seconds=settings.auth_clock_skew_seconds,
+        if not isinstance(exc, AuthAuditPersistenceError):
+            await emit_auth_audit_event(
+                app_engine,
+                event_type="auth.session.denied",
+                outcome="denied",
+                actor_type="user",
+                actor_user_id=identity.user_id,
+                target_type="auth_session",
+                metadata={"reason_code": type(exc).__name__, "http_status": http_exc.status_code},
             )
-        except AuthError:
-            pass
-        raise _map_auth_http_error(exc) from exc
+        raise http_exc from exc
 
     return AuthSessionEstablishmentResponse(
         user=UserProfileResponse(
@@ -288,17 +266,18 @@ async def logout_current_session(
         )
         raise http_exc from exc
 
-    # Best-effort audit: never reverse committed revocation (EI-R03).
-    await emit_auth_audit_event(
-        app_engine,
-        event_type="auth.logout.succeeded",
-        outcome="success",
-        actor_type="user" if actor_user_id is not None else "system",
-        actor_user_id=actor_user_id,
-        target_type="auth_session",
-        target_id=target_session_id,
-        metadata={"session_outcome": res.outcome, "provider_revoked": res.provider_revoked},
-    )
+    # Best-effort audit: never reverse committed revocation; never emit success when local_revoked=False (FE-03).
+    if res.local_revoked:
+        await emit_auth_audit_event(
+            app_engine,
+            event_type="auth.logout.succeeded",
+            outcome="success",
+            actor_type="user" if actor_user_id is not None else "system",
+            actor_user_id=actor_user_id,
+            target_type="auth_session",
+            target_id=target_session_id,
+            metadata={"session_outcome": res.outcome, "provider_revoked": res.provider_revoked},
+        )
     return LogoutResponse(
         outcome=res.outcome,
         local_revoked=res.local_revoked,

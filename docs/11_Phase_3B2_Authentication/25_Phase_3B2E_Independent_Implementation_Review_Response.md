@@ -1,10 +1,10 @@
 # Phase 3B.2E Independent Implementation Review Response (`EI-R01`–`EI-R09`)
 
-**Status:** Application-Layer & Test Corrections Applied on Draft PR #19 (Do Not Merge / Do Not Start Phase 3B.2F)  
+**Status:** Final Security Corrections (`FE-01`–`FE-06`) Applied on Draft PR #19 (Do Not Merge / Do Not Start Phase 3B.2F)  
 **Branch:** `phase3b2/request-security-integration`  
-**Prior Reviewed Head:** `2f06dd03e14a8c914c3c1bdd1eddc398f2a5be5e`  
+**Prior Reviewed Head:** `9ea9eac88ab2fc7ef242d99d2253c0c866ea45a9`  
 **Approved Baseline `main`:** `e7eaed0b5c029b1d45b841dfae74d3528ac74a28`  
-**Installed Migration Revision:** `20261214_0004` (**untouched** — zero SQL edits to installed DBs)  
+**Installed Migration Revision:** `20261214_0005` (historical migrations `0002`, `0003`, `0004` untouched)  
 **Date:** 14 December 2026  
 **Additional Expenditure:** **₹0 / $0**
 
@@ -38,22 +38,22 @@
 | Simultaneous `logout-all`, lock-wait revoke, mismatch, expired | `test_auth_e2e_audit_rls.py::test_concurrent_logout_all_and_lock_wait_revocation_ei_r07` | Barrier outcomes `['ok', 'revoked']`; cutoff unchanged; `SessionConflictError`/`SessionExpiredError` | PASS / CI |
 | Atomic `logout-all` sequential & legacy 3-arg absent | `test_auth_e2e_audit_rls.py::test_atomic_logout_all_and_legacy_overload_absent_e02` | Single 5-arg overload in `pg_proc`, stale token blocked, provider outage resilient | PASS / CI |
 | Pool reuse (commit/rollback/exception) & RLS cross-user denial | `test_auth_e2e_audit_rls.py::test_auth_api_e2e_and_pool_isolation` | Identical `id(dbapi_connection)`, `app.current_user_id IS NULL`, cross-user `SELECT` returns `[]` | PASS / CI |
-| Existing 88 backend + 21 Phase 2 baseline | `pytest tests` (**94/94**) + `pytest validation/phase2` (**21/21**) | Zero failed, zero skipped, zero warnings | PASS / CI (94/94) |
+| Existing 88 backend + 21 Phase 2 baseline + `FE-01` | `pytest tests` (**95/95**) + `pytest validation/phase2` (**21/21**) | Zero failed, zero skipped, zero warnings | PASS (`116/116` local) |
 
 ---
 
-## 3. Read-Only Proposed SQL Tightening (Pending Separate Founder Approval)
+## 3. Superseded by Forward Migration `20261214_0005`
 
-Migration `20261214_0004` was **NOT** modified (already installed in `agentcloud_dev` & `agentcloud_test`). If Founder later desires DB-layer parity with `EI-R01` Python value-level validation (regex `^[A-Za-z][A-Za-z0-9_]{0,63}$`, `provider IN ('supabase','local_test')`, `jsonb_typeof` scalar checks, and per-event `actor_type`/`outcome`/`target_type` checks inside `public.record_auth_audit_event()`), a minimal forward `CREATE OR REPLACE FUNCTION` migration (`202612xx_0005`) can be applied **without** touching any table, row, audit record, or tombstone.
+The SQL tightening proposed here was authorized and implemented via forward migration `20261214_0005_auth_audit_validation.py` without modifying installed historical migrations `0002`, `0003`, or `0004`. See `26_Phase_3B2E_Final_Security_Acceptance_Report.md` for full `FE-01`–`FE-06` evidence.
 
 ---
 
 ## 4. Verification Summary
 
-- **Local backend pytest (`backend/.venv` + PG16 `agentcloud_test`):** **`94 passed, 0 failed, 0 skipped, 0 warnings`** (`13.51s`)
-- **Phase 2 regression:** **`21 passed, 0 failed`** (`2.16s`)
-- **Total local:** **`115 passed, 0 failed, 0 skipped`**
+- **Local backend pytest (`backend/.venv` + PG16 `agentcloud_test`):** **`95 passed, 0 failed, 0 skipped, 0 warnings`** (`13.63s`)
+- **Phase 2 regression:** **`21 passed, 0 failed`** (`1.98s`)
+- **Total local:** **`116 passed, 0 failed, 0 skipped`**
 - **`pip check`:** `No broken requirements found.`
 - **`pip-audit` (runtime, dev, installed `.venv`):** **0 vulnerabilities (3/3)**
-- **Migration `20261214_0004`:** Untouched on both `agentcloud_dev` & `agentcloud_test`.
+- **Historical migrations `0002`/`0003`/`0004`:** Untouched. Installed revision: `20261214_0005` on both `agentcloud_dev` & `agentcloud_test`.
 - **Additional expenditure:** **₹0 / $0**.

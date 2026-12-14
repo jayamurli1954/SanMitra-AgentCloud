@@ -416,7 +416,8 @@ def test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06(pg_engines
     with pytest.raises(AuthConfigurationError):
         verify_auth_database_compatibility(auth_sync_engine)
 
-    # EI-R03: If mandatory auth.session.created audit fails, /session returns 503 AND revokes the session!
+    # EI-R03 / FE-02 / FE-04: If mandatory auth.session.created audit insert fails inside the
+    # registration transaction, BOTH roll back atomically — zero unaudited row in auth_sessions!
     provider = LocalTestAuthProvider(environment="test")
     application = create_app()
     application.dependency_overrides[get_auth_provider] = lambda: provider
@@ -425,17 +426,64 @@ def test_compatibility_gate_and_audit_failure_compensation_ei_r03_r06(pg_engines
     client = TestClient(application)
     assert client.get("/api/health").status_code == 200
 
-    async def _fail_only_session_created(*args, **kwargs):
-        if kwargs.get("event_type") == "auth.session.created":
-            raise AuthAuditPersistenceError("audit storage unavailable")
-        return uuid.uuid4()
+    def _fail_audit_in_tx(*args, **kwargs):
+        raise AuthAuditPersistenceError("simulated DB audit failure") if False else __import__(
+            "sqlalchemy.exc", fromlist=["OperationalError"]
+        ).OperationalError("stmt", {}, Exception("audit write failed"))
 
-    monkeypatch.setattr("app.api.v1.auth.emit_auth_audit_event", _fail_only_session_created)
-    tok, _ = _mint(provider, subject=str(uuid.uuid4()), email=f"auditfail-{uuid.uuid4().hex[:8]}@example.test")
+    monkeypatch.setattr("app.auth.sessions._insert_auth_audit_event_on_session", _fail_audit_in_tx)
+    sub_fail = str(uuid.uuid4())
+    tok, sid_fail = _mint(provider, subject=sub_fail, email=f"auditfail-{uuid.uuid4().hex[:8]}@example.test")
     resp = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {tok}"})
     assert resp.status_code == 503
-    # Compensating revocation guarantees the unaudited session cannot be used on /me!
+    # Verify directly in PostgreSQL: ZERO session row was committed!
+    with Session(migrator) as s:
+        cnt = s.execute(
+            text(
+                "SELECT count(*) FROM public.auth_sessions "
+                "WHERE auth_provider = 'local_test' AND provider_session_id = :sid"
+            ).bindparams(sid=sid_fail)
+        ).scalar_one()
+        assert cnt == 0
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+@_PG_SKIP
+def test_strict_sql_audit_validation_parity_fe01(pg_engines) -> None:
+    _, app_engine, auth_sync_engine = pg_engines
+    uid, _, _ = _create_user(auth_sync_engine)
+    sid = uuid.uuid4()
+
+    # Valid event with exact enum values succeeds.
+    ok_id = record_auth_audit_event_sync(
+        app_engine,
+        event_type="auth.session.reused",
+        outcome="success",
+        actor_type="user",
+        actor_user_id=uid,
+        target_type="auth_session",
+        target_id=sid,
+        metadata={"provider": "local_test", "session_outcome": "active"},
+    )
+    assert ok_id is not None
+
+    # Direct SQL rejection of free-text reason_code, bad provider, bad outcome, string http_status,
+    # out-of-range revoked_count, nested object, and missing required target_id.
+    bad_sqls = [
+        "SELECT public.record_auth_audit_event(NULL, 'system', 'auth.session.denied', 'auth_session', NULL, 'denied', '{\"reason_code\":\"arbitrary free text\"}'::jsonb)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'success', '{{\"provider\":\"evil_idp\"}}'::jsonb)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', '{sid}'::uuid, 'denied', '{{\"provider\":\"local_test\"}}'::jsonb)",
+        "SELECT public.record_auth_audit_event(NULL, 'system', 'auth.session.denied', 'auth_session', NULL, 'denied', '{\"http_status\":\"401\"}'::jsonb)",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.logout_all.succeeded', 'auth_session', '{sid}'::uuid, 'success', pg_catalog.jsonb_build_object('revoked_count', 999999))",
+        "SELECT public.record_auth_audit_event(NULL, 'system', 'auth.session.denied', 'auth_session', NULL, 'denied', pg_catalog.jsonb_build_object('reason_code', pg_catalog.jsonb_build_object('nested', 1)))",
+        f"SELECT public.record_auth_audit_event('{uid}'::uuid, 'user', 'auth.session.created', 'auth_session', NULL, 'success', '{{\"provider\":\"local_test\"}}'::jsonb)",
+    ]
+    with Session(app_engine) as s:
+        for stmt in bad_sqls:
+            with pytest.raises(DataError) as exc_info:
+                s.execute(text(stmt))
+            assert (getattr(exc_info.value.orig, "sqlstate", None) or getattr(exc_info.value.orig, "pgcode", None)) == "22023"
+            s.rollback()
 
 
 @_PG_SKIP

@@ -53,7 +53,23 @@ _ALLOWED_PROVIDERS = frozenset({"supabase", "local_test"})
 _ALLOWED_SESSION_OUTCOMES = frozenset(
     {"active", "revoked", "already_revoked", "already_expired", "expired", "not_found"}
 )
-_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_ALLOWED_REASON_CODES = frozenset(
+    {
+        "InvalidTokenError",
+        "SessionRevokedError",
+        "SessionExpiredError",
+        "SessionConflictError",
+        "SessionRetryableError",
+        "AccountDisabledError",
+        "EmailNotVerifiedError",
+        "IdentityConflictError",
+        "IdentitySyncError",
+        "AuthProviderUnavailableError",
+        "AuthConfigurationError",
+        "AuthAuditPersistenceError",
+        "audit_persistence_failure",
+    }
+)
 MAX_METADATA_BYTES = 1024
 
 
@@ -162,7 +178,7 @@ def sanitize_auth_metadata(
             if not isinstance(value, str) or value not in _ALLOWED_SESSION_OUTCOMES:
                 raise ValueError(f"Invalid session_outcome metadata value: {value!r}")
         elif key in ("reason_code", "error_category"):
-            if not isinstance(value, str) or not _IDENT_RE.match(value):
+            if not isinstance(value, str) or value not in _ALLOWED_REASON_CODES:
                 raise ValueError(f"Invalid controlled identifier for {key!r}")
         elif key == "revoked_count":
             if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 100_000:
@@ -202,8 +218,8 @@ def _verify_audit_role_on_session(session: Session) -> None:
         raise AuthConfigurationError("Audit writer role must not be superuser or bypass RLS.")
 
 
-def record_auth_audit_event_sync(
-    app_engine: Engine,
+def _insert_auth_audit_event_on_session(
+    session: Session,
     *,
     event_type: str,
     outcome: Literal["success", "denied", "failure"],
@@ -212,15 +228,10 @@ def record_auth_audit_event_sync(
     target_type: Literal["user", "auth_session", "provider"] | None = None,
     target_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
-    fail_closed: bool = False,
-) -> uuid.UUID | None:
+) -> uuid.UUID:
     """
-    Persist one allowlisted authentication event via public.record_auth_audit_event().
-
-    - Enforces strict event-specific contracts (EI-R01 / EI-R02).
-    - Verifies `agentcloud_app` role on the same connection (EI-R04).
-    - When `fail_closed=True` (mandatory session establishment audit), raises
-      AuthAuditPersistenceError instead of returning None (EI-R03).
+    Internal transaction-aware audit insert executed on the caller's active SQLAlchemy Session
+    (FE-02). Does NOT commit, rollback, or open a new connection.
     """
     contract = _EVENT_CONTRACTS.get(event_type)
     if contract is None or event_type not in ALLOWED_AUTH_EVENTS:
@@ -241,32 +252,60 @@ def record_auth_audit_event_sync(
     safe_meta = sanitize_auth_metadata(metadata, allowed_keys=contract.metadata_keys)
     meta_json = json.dumps(safe_meta, separators=(",", ":"))
 
+    return session.execute(
+        text(
+            """
+            SELECT public.record_auth_audit_event(
+                :p_actor_user_id,
+                :p_actor_type,
+                :p_event_type,
+                :p_target_type,
+                :p_target_id,
+                :p_outcome,
+                CAST(:p_metadata_sanitized AS jsonb)
+            )
+            """
+        ).bindparams(
+            p_actor_user_id=actor_user_id,
+            p_actor_type=actor_type,
+            p_event_type=event_type,
+            p_target_type=target_type,
+            p_target_id=target_id,
+            p_outcome=outcome,
+            p_metadata_sanitized=meta_json,
+        )
+    ).scalar_one()
+
+
+def record_auth_audit_event_sync(
+    app_engine: Engine,
+    *,
+    event_type: str,
+    outcome: Literal["success", "denied", "failure"],
+    actor_type: Literal["user", "system"],
+    actor_user_id: uuid.UUID | None = None,
+    target_type: Literal["user", "auth_session", "provider"] | None = None,
+    target_id: uuid.UUID | None = None,
+    metadata: dict[str, Any] | None = None,
+    fail_closed: bool = False,
+) -> uuid.UUID | None:
+    """
+    Persist one allowlisted authentication event via public.record_auth_audit_event()
+    in its own short committed transaction (used for standalone denial/revocation audits).
+    """
     with Session(app_engine) as session:
         try:
             _verify_audit_role_on_session(session)
-            audit_id = session.execute(
-                text(
-                    """
-                    SELECT public.record_auth_audit_event(
-                        :p_actor_user_id,
-                        :p_actor_type,
-                        :p_event_type,
-                        :p_target_type,
-                        :p_target_id,
-                        :p_outcome,
-                        CAST(:p_metadata_sanitized AS jsonb)
-                    )
-                    """
-                ).bindparams(
-                    p_actor_user_id=actor_user_id,
-                    p_actor_type=actor_type,
-                    p_event_type=event_type,
-                    p_target_type=target_type,
-                    p_target_id=target_id,
-                    p_outcome=outcome,
-                    p_metadata_sanitized=meta_json,
-                )
-            ).scalar_one()
+            audit_id = _insert_auth_audit_event_on_session(
+                session,
+                event_type=event_type,
+                outcome=outcome,
+                actor_type=actor_type,
+                actor_user_id=actor_user_id,
+                target_type=target_type,
+                target_id=target_id,
+                metadata=metadata,
+            )
             session.commit()
             return audit_id
         except (DBAPIError, AuthConfigurationError) as exc:

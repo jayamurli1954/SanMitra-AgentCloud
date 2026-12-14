@@ -10,6 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
+from app.auth.audit import AuthAuditPersistenceError, _insert_auth_audit_event_on_session
 from app.auth.provider import (
     AuthConfigurationError,
     AuthError,
@@ -244,6 +245,7 @@ def _register_session_sync(
     claims: VerifiedClaims,
     authenticated_at: datetime,
     max_lifetime_seconds: int,
+    emit_audit: bool = False,
 ) -> ActiveSessionRecord:
     if max_lifetime_seconds <= 0 or max_lifetime_seconds > MAX_SESSION_LIFETIME_SECONDS:
         raise AuthConfigurationError("max_lifetime_seconds must be between 1 and 604800.")
@@ -271,21 +273,52 @@ def _register_session_sync(
                     p_max_lifetime_seconds=max_lifetime_seconds,
                 )
             ).one()
+
+            session_id, user_id, status_val, auth_at, expires_at, outcome = row
+            if outcome in ("revoked", "revoked_by_cutoff") or status_val == "revoked":
+                session.commit()
+                raise SessionRevokedError("Session has been revoked.")
+            if outcome in ("expired", "expired_at_registration") or status_val == "expired":
+                session.commit()
+                raise SessionExpiredError("Session has expired.")
+            if session_id is None or outcome not in ("created", "existing_active") or status_val != "active":
+                session.rollback()
+                raise SessionRevokedError("Session is not active.")
+
+            # FE-02: Atomic session registration + mandatory audit in the SAME transaction.
+            # If audit insert fails, BOTH roll back — no unaudited active session is ever visible.
+            if emit_audit:
+                audit_event = (
+                    "auth.session.created" if outcome == "created" else "auth.session.reused"
+                )
+                try:
+                    _insert_auth_audit_event_on_session(
+                        session,
+                        event_type=audit_event,
+                        outcome="success",
+                        actor_type="user",
+                        actor_user_id=user_id,
+                        target_type="auth_session",
+                        target_id=session_id,
+                        metadata={
+                            "provider": claims.provider.strip(),
+                            "session_outcome": "active",
+                        },
+                    )
+                except (DBAPIError, ValueError, AuthConfigurationError) as exc:
+                    session.rollback()
+                    raise AuthAuditPersistenceError(
+                        "Authentication audit storage unavailable."
+                    ) from exc
+
             session.commit()
-        except AuthConfigurationError:
-            session.rollback()
+        except (AuthConfigurationError, AuthAuditPersistenceError, SessionRevokedError, SessionExpiredError):
+            if session.in_transaction():
+                session.rollback()
             raise
         except DBAPIError as exc:
             session.rollback()
             raise _translate_db_error(exc) from exc
-
-    session_id, user_id, status_val, auth_at, expires_at, outcome = row
-    if outcome in ("revoked", "revoked_by_cutoff") or status_val == "revoked":
-        raise SessionRevokedError("Session has been revoked.")
-    if outcome in ("expired", "expired_at_registration") or status_val == "expired":
-        raise SessionExpiredError("Session has expired.")
-    if session_id is None or outcome not in ("created", "existing_active") or status_val != "active":
-        raise SessionRevokedError("Session is not active.")
 
     return ActiveSessionRecord(
         session_id=session_id,
@@ -459,10 +492,14 @@ async def register_session_from_access_token(
     app_engine: Engine,
     max_lifetime_seconds: int = MAX_SESSION_LIFETIME_SECONDS,
     clock_skew_seconds: int = 30,
+    emit_audit: bool = False,
 ) -> ActiveSessionRecord:
     """
     Verify JWT + authoritative provider user state, validate session_created_at,
     and register (or idempotently resolve) an active application session (IS-03 / D-IMP05).
+
+    When `emit_audit=True`, mandatory `auth.session.created` / `auth.session.reused`
+    is inserted inside the EXACT SAME SQLAlchemy transaction (FE-02).
 
     Contract (DI-R03): Requires a previously synchronized local `public.users` row created
     via Phase 3B.2C (`sync_identity_from_access_token`). Does NOT implicitly create users.
@@ -478,6 +515,7 @@ async def register_session_from_access_token(
             claims=claims,
             authenticated_at=auth_at,
             max_lifetime_seconds=max_lifetime_seconds,
+            emit_audit=emit_audit,
         )
     )
 
