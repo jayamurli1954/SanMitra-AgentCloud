@@ -23,7 +23,7 @@ Phase 0–2, Phase 3A, Phase 3B (`3B.0`–`3B.6`), **Nine-Agent Legal AI Workfor
 | 3C | Secure workbook ingestion (`3C.1`–`3C.3`, migration `20261214_0009`, 9 `FORCE RLS` tables, `openpyxl==3.1.5` + `defusedxml==0.7.1`, `CD-01`–`CD-07`, `FI-R01`–`FI-R10`) | **Complete and merged** (PR #28 merged at `f251b046`, head `14faba3`, Linux CI run `49302062596` passed 2/2; `135/135` live on `a4f510f` run `49295632557`; `FI-P01`–`FI-P03`, `C-05`, `C-06`, `PI-R01`, `PI-R02`, and prod gates preserved) |
 | 3D | Financial intelligence and Business Brief (`3D.1`–`3D.3`, `ID-01`–`ID-08`, `DI-R01`–`DI-R07`, `DI-F01`–`DI-F05`, zero new migrations/deps) | **Complete and merged** (PR #29 merged at `28ee8c21`, head `32689cc`, Linux CI run `49309878977` passed 2/2; `142/142` live on `25c2bd6` run `49308744737`; `DI-P01`–`DI-P03`, `FI-P01`–`FI-P03`, `PI-R01`–`PI-R02`, `C-06`, and prod gates preserved) |
 | 3E | Customer dashboard and reports (`3E.1`–`3E.3`, `FE-01`–`FE-08`, `FE-F01`–`FE-F08`, 9 React 19 modules, inline SVG charts, runtime validators, approved logo, 6 browser screenshots, `frontend-checks` CI) | **Complete and merged** (PR #30 merged at `64e60fab`, head `7378480e`, CI `49326631114` passed 3/3: `142/142` backend, `8/8` frontend). Residual `FE-P01`–`FE-P03` carried to Phase 3F. **Not production readiness.** |
-| 3F | Integration, security and MVP acceptance (`3F.1`–`3F.5`, incl. `FE-P01`–`FE-P03` & `RI-MVP-01`) | **3F.1 & 3F.2 + approved migration `20261214_0010` in draft PR #31** (unmerged; `DI-P01` mid-calc revocation & `FI-P02-NAN`/`PREC` closed; `9` `FORCE RLS` tables; zero new deps). Phase 3F.3 awaits Founder authorization. |
+| 3F | Integration, security and MVP acceptance (`3F.1`–`3F.5`, incl. `FE-P01`–`FE-P03` & `RI-MVP-01`) | **3F.2 merged** (PR #31 at `14795362`, rev `20261214_0010`, `SF-P01`–`SF-P04` recorded). **3F.3 browser acceptance in draft PR #32** (unmerged; prod auth lockout, `RI-MVP-01` UI, responsive `360/768/1024/1440px`). Phase 3F.4 awaits Founder authorization. |
 | 4 | Customer pilots and commercial launch | Pending approval; requires security, operational and commercial readiness (targets: Pilot 20 Jan 2027, Launch 1 Feb 2027) |
 | Post-MVP | Shared Financial & Regulatory Intelligence Engine & Creditor Liability Intelligence (`CLI-001`–`CLI-008`) | **Strategic proposal recorded** (`docs/21_Post_MVP_Financial_Regulatory_Intelligence/`); awaiting future Founder approval & primary-source legal verification. |
 | Legal AI | 9-agent strict reuse-only Legal AI Workforce (5 R1 + 4 R2 incl. shared `#16` Compliance Calendar) | **Portfolio approved (14 Dec 2026); implementation deferred** behind finance-first roadmap — see [`docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md`](docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md) |
@@ -44,3 +44,18 @@ Not included: authentication, workspace/tenant implementation, entitlements, wor
 6. 21/21 tests refer only to the synthetic Phase 2 PoC; reference tests were not run, Cloud mounts were not verified, and no production security or tenant-isolation proof exists.
 
 See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md) and [`docs/08_Implementation/06_Phase_2_Correction_Register.md`](docs/08_Implementation/06_Phase_2_Correction_Register.md).
+
+
+## Phase 3F.3 Final Browser Acceptance Status (`BA-F01`–`BA-F10`)
+
+- **Branch:** `phase3f/browser-customer-acceptance` (draft **PR #32**, unmerged).
+- **Consolidated Matrix:** [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).
+- **Newly Logged Minor Findings:** `BA-GAP-01` (`oversized.xlsx` client-side size guard), `BA-GAP-02` (mobile menu `aria-expanded`), `BA-GAP-03` (`#/receivables` `670px` horizontal overflow at `360×800`).
+- **Stop Gate:** Leave PR #32 open/draft/unmerged. Do not start Phase 3F.4 until separate founder authorization.
+
+
+### Phase 3F.3 Closure Update
+
+- `BA-GAP-01`–`BA-GAP-03` fixed and verified (`10/10` frontend tests, real browser screenshots `17`–`19`).
+- Residual gates **`BA-P01`–`BA-P05`** explicitly retained alongside `SF-P01`–`SF-P04` and existing Phase 3F gates.
+- Authorized next stage after PR #32 merge: **Phase 3F.4.1** operational readiness planning (docs-only, zero external provisioning, zero expenditure).

@@ -79,6 +79,7 @@ export default function App() {
   const uploadsAbortRef = useRef<AbortController | null>(null);
   const reportAbortRef = useRef<AbortController | null>(null);
   const wsCreateAbortRef = useRef<AbortController | null>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const authReqSeqRef = useRef(0);
   const metaReqSeqRef = useRef(0);
@@ -105,6 +106,18 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileMenuOpen(false);
+        mobileMenuBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
 
   const abortAllInFlight = useCallback(() => {
     authAbortRef.current?.abort();
@@ -594,7 +607,11 @@ export default function App() {
 
   return (
     <div className="app-layout">
-      <aside className={`sidebar no-print ${mobileMenuOpen ? "sidebar--open" : ""}`} aria-label="Primary navigation">
+      <aside
+        id="primary-sidebar-nav"
+        className={`sidebar no-print ${mobileMenuOpen ? "sidebar--open" : ""}`}
+        aria-label="Primary navigation"
+      >
         <div className="sidebar-brand">
           <img src="/sanmitra-agentcloud-logo.jpg" alt="SanMitra AgentCloud" className="sidebar-logo" />
           <div>
@@ -626,10 +643,13 @@ export default function App() {
       <div className="main-area">
         <header className="topbar no-print">
           <button
+            ref={mobileMenuBtnRef}
             type="button"
             className="btn btn--secondary btn--sm mobile-menu-btn"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="primary-sidebar-nav"
           >
             Menu
           </button>

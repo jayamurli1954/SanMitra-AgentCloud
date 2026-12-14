@@ -44,3 +44,25 @@
 | **SF-P02** | `PI-R01`, `PI-R02`, `WR-D01`, `FI-P02` | Exact entitlement grant/revoke audit counts, observed DB lock contention, deterministic concurrent membership revocation, entitlement revocation, workspace archival, user suspension, session & entitlement expiry during processing (both orders). | Pilot & Launch |
 | **SF-P03** | `DI-P01` | Independent Business Brief mid-calculation session revocation test (current test revokes during Intelligence compute; Brief starts already revoked). | Pilot & Launch |
 | **SF-P04** | `SF-F07`, `FI-P03`, `C-06` | Broader representative financial validation pack (service, manufacturing/distribution, AR-heavy, AP-heavy, zero-balance, multi-company/snapshot, reconciliation mismatch, duplicate invoices, unsupported advances/credit notes, concentration thresholds, 7/14/30d horizons, extreme values). | Live Customer Pilot |
+
+
+## Phase 3F.3 Final Browser & Customer Acceptance Findings (`BA-GAP-01`–`BA-GAP-03`)
+
+See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Browser_Acceptance_Matrix.md) for the full `BA-F01`–`BA-F10` matrix.
+
+| Finding | Severity | Summary | Blocks |
+|---|---|---|---|
+| **BA-GAP-01** | Low–Medium (UX) | `oversized.xlsx` (`>5 MiB`) returns HTTP `413` from FastAPI, but Uvicorn resets the socket before draining the 5+ MiB body (`net::ERR_CONNECTION_RESET`), so `UploadWizard` shows generic `Failed to fetch` without a client-side `5 MiB` pre-flight check. | Pre-Pilot polish |
+| **BA-GAP-02** | Low (A11y) | Mobile `Menu` button omits `aria-expanded` attribute (`null` closed and open). | Pre-Pilot polish |
+| **BA-GAP-03** | Low–Medium (Mobile CSS) | `#/receivables` at `360×800` expands `html`/`body`/`main` to `670px` wide (horizontal overflow from `.two-col` / `.fin-table`). | Pre-Pilot polish |
+
+
+## Phase 3F.3 Final Closure — `BA-GAP-01`–`03` Fixed & `BA-P01`–`05` Preserved
+
+- **`BA-GAP-01`–`BA-GAP-03`:** All three fixed and verified in real browser (see `15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`, screenshots `17`–`19`).
+- **Residual Browser Acceptance Gates (`BA-P01`–`BA-P05`):** Explicitly preserved as open until satisfied in local/staging acceptance (see Section 6 of `15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`).
+  - `BA-P01` — Complete workbook browser journey (`BA-F01`, `BA-F02`)
+  - `BA-P02` — Authorization lifecycle (`BA-F03`, `FE-P01`)
+  - `BA-P03` — Export integrity (`BA-F04`, `BA-F08`, `FE-P02`)
+  - `BA-P04` — Disconnect & resource lifecycle (`BA-F07`, `WR-D02`)
+  - `BA-P05` — Remaining customer acceptance (`BA-F05`, `BA-F06`)
