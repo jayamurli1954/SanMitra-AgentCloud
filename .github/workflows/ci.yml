@@ -58,5 +58,5 @@ jobs:
           POSTGRES_TEST_AUTH_SYNC_URL: postgresql+psycopg://agentcloud_auth_sync:ci_auth_sync_pw@127.0.0.1:5432/agentcloud_test
         run: |
           python -m alembic upgrade head
-          python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py -v -rs
+          python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py tests/test_auth_sessions_rls.py -v -rs
           python -m pytest tests -rs -v

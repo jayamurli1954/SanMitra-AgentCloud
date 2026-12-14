@@ -56,7 +56,67 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    session_revoked_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        CheckConstraint("btrim(auth_provider) <> ''", name="ck_auth_sessions_provider_nonempty"),
+        CheckConstraint(
+            "btrim(provider_session_id) <> ''", name="ck_auth_sessions_provider_sid_nonempty"
+        ),
+        CheckConstraint(
+            "status IN ('active', 'revoked', 'expired')", name="ck_auth_sessions_status"
+        ),
+        CheckConstraint(
+            "isfinite(authenticated_at) AND isfinite(expires_at) "
+            "AND (revoked_at IS NULL OR isfinite(revoked_at))",
+            name="ck_auth_sessions_finite_timestamps",
+        ),
+        CheckConstraint("expires_at > authenticated_at", name="ck_auth_sessions_expiry_after_auth"),
+        CheckConstraint(
+            "expires_at <= authenticated_at + interval '604800 seconds'",
+            name="ck_auth_sessions_max_lifetime",
+        ),
+        CheckConstraint(
+            "(status = 'revoked' AND revoked_at IS NOT NULL) OR "
+            "(status IN ('active', 'expired') AND revoked_at IS NULL)",
+            name="ck_auth_sessions_revoked_consistency",
+        ),
+        UniqueConstraint(
+            "auth_provider", "provider_session_id", name="uq_auth_sessions_provider_sid"
+        ),
+        Index("ix_auth_sessions_user_status", "user_id", "status"),
+        Index(
+            "ix_auth_sessions_expires_at",
+            "expires_at",
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    auth_provider: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_session_id: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    authenticated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revocation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class Workspace(Base):
