@@ -455,7 +455,7 @@ def test_sf_f01a_refused_downgrade_with_accepted_upload_leaves_state_unchanged(m
         with mig_engine.connect() as conn:
             rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar()
             after_uploads = conn.execute(text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id}).scalar()
-        assert rev == "20261214_0009"
+        assert rev == "20261214_0010"
         assert after_uploads == before_uploads
         assert _capture_full_security_catalogue(mig_engine) == before_cat
     finally:
@@ -474,8 +474,12 @@ def test_sf_f01b_independent_0008_baseline_roundtrip(monkeypatch: pytest.MonkeyP
         # Remove only if clean test DB has zero accepted uploads; if running on a dirty dev DB fail loudly instead of skipping.
         command.downgrade(cfg, "20261214_0008")
         baseline_0008 = _capture_full_security_catalogue(mig_engine)
-        # Ensure PUBLIC explicitly captured (not just pg_roles filter).
-        assert any(row[5] == "PUBLIC" for row in baseline_0008["fn_acls"]) or len(baseline_0008["fn_acls"]) > 0
+        # SF-F02: Explicitly assert PUBLIC has NO EXECUTE grant on record_financial_upload.
+        public_exec_on_upload = [
+            row for row in baseline_0008["fn_acls"]
+            if row[0] == "record_financial_upload" and row[5] == "PUBLIC" and row[6] == "EXECUTE"
+        ]
+        assert public_exec_on_upload == []
 
         command.upgrade(cfg, "20261214_0009")
         expected_0009 = _capture_full_security_catalogue(mig_engine)

@@ -1,7 +1,7 @@
 # Proposed Forward Migration `20261214_0010` — Finite Monetary `CHECK` Constraints & Precision Guard (`FI-P02-NAN`)
 
-**Status:** **PROPOSAL ONLY — Awaiting Founder Approval.**  
-No migration file has been created, and merged migration `20261214_0009` has **NOT** been modified.
+**Status:** **APPROVED, IMPLEMENTED & VERIFIED** (`backend/migrations/versions/20261214_0010_finite_monetary_checks.py`).  
+Merged migration `20261214_0009` was **NOT** modified. Local `agentcloud_dev` and `agentcloud_test` are both upgraded to **`20261214_0010 (head)`** (`9` `FORCE RLS` tables).
 
 ---
 
