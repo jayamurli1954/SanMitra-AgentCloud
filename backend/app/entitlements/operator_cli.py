@@ -64,13 +64,14 @@ def cmd_grant(
     valid_from: datetime | None = None,
     valid_until: datetime | None = None,
     commercial_ref: str | None = None,
+    indefinite: bool = False,
 ) -> uuid.UUID:
     with Session(engine) as s:
         ent_id: uuid.UUID = s.execute(
             text(
                 """
                 SELECT public.ops_grant_agent_entitlement(
-                    :wid, :key, :status, :op, :src, :vf, :vu, :ref
+                    :wid, :key, :status, :op, :src, :vf, :vu, :ref, :indef
                 )
                 """
             ),
@@ -83,6 +84,7 @@ def cmd_grant(
                 "vf": valid_from,
                 "vu": valid_until,
                 "ref": commercial_ref,
+                "indef": indefinite,
             },
         ).scalar_one()
         s.commit()
@@ -124,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     p_grant.add_argument("--grant-source", default="pilot_manual", choices=("pilot_manual", "dev_seed"))
     p_grant.add_argument("--valid-from", default=None)
     p_grant.add_argument("--valid-until", default=None)
+    p_grant.add_argument("--indefinite", action="store_true", default=False)
     p_grant.add_argument("--commercial-ref", default=None)
 
     p_revoke = sub.add_parser("revoke", help="Revoke active/trial entitlement (audited, idempotent).")
@@ -148,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                 valid_from=_parse_iso_dt(args.valid_from),
                 valid_until=_parse_iso_dt(args.valid_until),
                 commercial_ref=args.commercial_ref,
+                indefinite=args.indefinite,
             )
             print(json.dumps({"entitlement_id": str(ent_id), "status": args.status}))
         elif args.command == "revoke":

@@ -299,7 +299,7 @@ def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) ->
     with Session(migrator) as s:
         for sig in (
             "public.ops_list_workspace_entitlements(uuid)",
-            "public.ops_grant_agent_entitlement(uuid,text,text,text,text,timestamptz,timestamptz,text)",
+            "public.ops_grant_agent_entitlement(uuid,text,text,text,text,timestamptz,timestamptz,text,boolean)",
             "public.ops_revoke_agent_entitlement(uuid,text,text,text)",
         ):
             for role in ("public", "agentcloud_app", "agentcloud_auth_sync", "agentcloud_migrator"):
@@ -369,7 +369,7 @@ def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) ->
         with pytest.raises(DBAPIError, match="ENTITLEMENT_ALREADY_ACTIVE"):
             cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="active", operator="op:founder")
 
-        # Verify authentic platform_admin audit row.
+        # Verify authentic platform_admin audit row incl. db_session_user (ED-F01).
         with Session(migrator) as s:
             aud = s.execute(
                 text(
@@ -383,7 +383,33 @@ def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) ->
             ).one()
             assert aud[0] == "platform_admin" and aud[1] is None and aud[3] == "success"
             assert aud[4]["operator_actor"] == "op:founder"
+            assert aud[4]["db_session_user"] == "agentcloud_entitlement_ops"
+            assert aud[4]["indefinite"] is False
             assert aud[4]["commercial_ref"] == "PILOT-001"
+
+        # ED-F02: Active grant without valid_until or explicit indefinite=True rejected.
+        cmd_revoke(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", operator="op:founder", reason="ed_f02_prep")
+        with pytest.raises(DBAPIError, match="EXPIRY_OR_INDEFINITE_REQUIRED"):
+            cmd_grant(ops_engine, workspace_id=ws_id, agent_key="cfo_agent", status="active", operator="op:founder")
+        with pytest.raises(DBAPIError, match="CONFLICTING_EXPIRY_AND_INDEFINITE"):
+            cmd_grant(
+                ops_engine,
+                workspace_id=ws_id,
+                agent_key="cfo_agent",
+                status="active",
+                operator="op:founder",
+                valid_until=now + timedelta(days=30),
+                indefinite=True,
+            )
+        ent_id = cmd_grant(
+            ops_engine,
+            workspace_id=ws_id,
+            agent_key="cfo_agent",
+            status="trial",
+            operator="op:founder",
+            valid_until=now + timedelta(days=14),
+            commercial_ref="PILOT-002",
+        )
 
         # Mandatory audit-failure rollback (SQLSTATE 53300) on revoke & grant.
         try:
@@ -425,7 +451,7 @@ def test_ed01_operator_cli_provisioning_audit_rollback_and_privileges(pg_env) ->
                 text("SELECT count(*) FROM public.audit_events WHERE workspace_id = :wid AND event_type = 'entitlement.revoked'"),
                 {"wid": ws_id},
             ).scalar_one()
-            assert rev_cnt == 1
+            assert rev_cnt == 2
 
         # Migration 0008 <-> 0007 roundtrip.
         cfg = Config()

@@ -110,7 +110,8 @@ def upgrade() -> None:
             p_grant_source text DEFAULT 'pilot_manual',
             p_valid_from timestamptz DEFAULT NULL,
             p_valid_until timestamptz DEFAULT NULL,
-            p_commercial_ref text DEFAULT NULL
+            p_commercial_ref text DEFAULT NULL,
+            p_indefinite boolean DEFAULT false
         )
         RETURNS uuid
         LANGUAGE plpgsql
@@ -148,8 +149,15 @@ def upgrade() -> None:
             IF v_ref IS NOT NULL AND pg_catalog.char_length(v_ref) > 120 THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_COMMERCIAL_REF';
             END IF;
-            IF v_status = 'trial' AND p_valid_until IS NULL THEN
+            IF v_status = 'trial' AND (p_valid_until IS NULL OR COALESCE(p_indefinite, false)) THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'TRIAL_EXPIRY_REQUIRED';
+            END IF;
+            -- ED-F02: Indefinite active commercial entitlements require explicit p_indefinite=true.
+            IF p_valid_until IS NULL AND NOT COALESCE(p_indefinite, false) THEN
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'EXPIRY_OR_INDEFINITE_REQUIRED';
+            END IF;
+            IF p_valid_until IS NOT NULL AND COALESCE(p_indefinite, false) THEN
+                RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'CONFLICTING_EXPIRY_AND_INDEFINITE';
             END IF;
             IF p_valid_until IS NOT NULL AND p_valid_until <= v_valid_from THEN
                 RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_VALIDITY_WINDOW';
@@ -200,16 +208,19 @@ def upgrade() -> None:
                 v_valid_from, p_valid_until, v_operator
             );
 
+            -- ED-F01: Record authenticated DB principal (session_user) alongside declared operator label.
             v_meta := pg_catalog.jsonb_build_object(
                 'agent_id', v_agent_id,
                 'agent_key', v_agent_key,
                 'operator_actor', v_operator,
+                'db_session_user', pg_catalog.session_user,
                 'action', 'grant',
                 'previous_status', NULL,
                 'new_status', v_status,
                 'grant_source', v_source,
                 'valid_from', v_valid_from,
-                'valid_until', p_valid_until
+                'valid_until', p_valid_until,
+                'indefinite', COALESCE(p_indefinite, false)
             );
             IF v_ref IS NOT NULL THEN
                 v_meta := v_meta || pg_catalog.jsonb_build_object('commercial_ref', v_ref);
@@ -301,10 +312,12 @@ def upgrade() -> None:
                    updated_at = pg_catalog.now()
              WHERE id = v_ent.id;
 
+            -- ED-F01: Record authenticated DB principal (session_user) alongside declared operator label.
             v_meta := pg_catalog.jsonb_build_object(
                 'agent_id', v_agent_id,
                 'agent_key', v_agent_key,
                 'operator_actor', v_operator,
+                'db_session_user', pg_catalog.session_user,
                 'action', 'revoke',
                 'previous_status', v_ent.status,
                 'new_status', 'revoked',
@@ -334,7 +347,7 @@ def upgrade() -> None:
     #    BEFORE transferring ownership to agentcloud_security_definer.
     for sig in (
         "public.ops_list_workspace_entitlements(uuid)",
-        "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text)",
+        "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text, boolean)",
         "public.ops_revoke_agent_entitlement(uuid, text, text, text)",
     ):
         op.execute(f"REVOKE ALL ON FUNCTION {sig} FROM PUBLIC, agentcloud_app, agentcloud_auth_sync")
@@ -346,7 +359,7 @@ def upgrade() -> None:
             IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'agentcloud_entitlement_ops') THEN
                 GRANT USAGE ON SCHEMA public TO agentcloud_entitlement_ops;
                 GRANT EXECUTE ON FUNCTION public.ops_list_workspace_entitlements(uuid) TO agentcloud_entitlement_ops;
-                GRANT EXECUTE ON FUNCTION public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text) TO agentcloud_entitlement_ops;
+                GRANT EXECUTE ON FUNCTION public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text, boolean) TO agentcloud_entitlement_ops;
                 GRANT EXECUTE ON FUNCTION public.ops_revoke_agent_entitlement(uuid, text, text, text) TO agentcloud_entitlement_ops;
             END IF;
         END;
@@ -356,7 +369,7 @@ def upgrade() -> None:
 
     for sig in (
         "public.ops_list_workspace_entitlements(uuid)",
-        "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text)",
+        "public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text, boolean)",
         "public.ops_revoke_agent_entitlement(uuid, text, text, text)",
     ):
         op.execute(f"ALTER FUNCTION {sig} OWNER TO agentcloud_security_definer")
@@ -367,7 +380,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS public.ops_revoke_agent_entitlement(uuid, text, text, text)")
     op.execute(
-        "DROP FUNCTION IF EXISTS public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text)"
+        "DROP FUNCTION IF EXISTS public.ops_grant_agent_entitlement(uuid, text, text, text, text, timestamptz, timestamptz, text, boolean)"
     )
     op.execute("DROP FUNCTION IF EXISTS public.ops_list_workspace_entitlements(uuid)")
     op.execute("DROP POLICY IF EXISTS entitlements_definer_all ON public.agent_entitlements")
