@@ -70,3 +70,5 @@ See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Imp
 - **Corrections (`OP-R01`–`OP-R09`):** Added documents `22`–`25` and updated `16`, `18`–`21` on draft **PR #33** (unmerged). All provisional Founder decisions (`OPS-D01`–`OPS-D08`) remain **proposed** pending Hostinger hPanel plan verification and explicit Founder approval.
 
 - **Existing SanMitra Ecosystem Reuse (`26`–`28`):** Completed read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33** (unmerged). Recommends **Option B** (separate AgentCloud service in existing Render account). Zero modifications to reference repos, Render, DNS, or external services.
+
+- **Confirmed `OPS-D01` (`29`–`32`):** OCI Mumbai (`instance-20260729-1637`, `VM.Standard.E2.1.Micro`) selected as primary AgentCloud host; `PR #33` remains **draft and unmerged**. Do not start VM, modify VCN/DNS, convert to PAYG, or provision Supabase until Phase 3F.4.2 authorization.

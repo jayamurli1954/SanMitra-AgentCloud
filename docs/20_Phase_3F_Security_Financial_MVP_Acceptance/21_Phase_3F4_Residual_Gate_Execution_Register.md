@@ -68,3 +68,10 @@ Per independent review **`OP-R08`**, original mandatory deadlines remain preserv
 ## Cross-Ref — Existing SanMitra Ecosystem Reuse (`26`–`28`)
 
 No residual gate (`SF-P01`–`04`, `BA-P01`–`05`, `IS-03`–`05`, `SR-07`, `OPS-01`–`07`, `WR-B03`) is relaxed or bypassed by sharing a Render account or domain. AgentCloud retains independent auth, independent 5-role `FORCE RLS` DB boundary, independent entitlements, and independent deployment/rollback (`26`–`28`).
+
+
+---
+
+## OCI Decision Preserves All Mandatory Gates (`29`–`32`, 15 December 2026)
+
+Selecting **OCI Mumbai (`OPS-D01`)** does **not** waive or downgrade any residual gate (`OP-R03` full backup/restore, `SF-P01`–`04`, `BA-P01`–`05`, `FI-P01`–`03`, `DI-P01`–`03`, `FE-P01`–`03`, `WR-D02`, `RI-MVP-01`, `IS-03`–`05`, `SR-07`, `OPS-01`–`07`). `OP-R04` remains **open** until SMTP, CDN (if used), telemetry, backups, support access, and subprocessors are verified.

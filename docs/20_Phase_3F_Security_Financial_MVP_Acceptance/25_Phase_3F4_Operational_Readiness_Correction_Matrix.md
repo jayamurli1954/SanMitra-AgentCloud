@@ -28,3 +28,5 @@
 | `28_Phase_3F4_Cross_Product_Integration_Architecture.md` | Post-MVP read-only, consent-gated, tenant-mapped connector architecture for MitraBooks, SSDV, GruhaMitra, MandirMitra, and LegalMitra (Excel upload preserved). | Documentation verified only |
 
 - **Verified OCI Mumbai & Vercel Hobby Update (15 December 2026):** Existing OCI VM `instance-20260729-1637` (`VM.Standard.E2.1.Micro`, `1 GB`, `x86_64`, `Ubuntu 22.04`, `ap-mumbai-1`, `Always Free`, `nextrade-vcn` free) solves both `$0` backend compute and India processing residency (`OP-R04`). Existing Vercel account confirmed **`Hobby`** (personal only — must use Cloudflare Pages or same-VM Caddy `$0` for commercial customers).
+
+- **Confirmed OCI Mumbai Decision (`29`–`32`, 15 December 2026):** `OPS-D01` confirmed as **OCI Mumbai (`instance-20260729-1637`, `VM.Standard.E2.1.Micro`, `1/8 OCPU` burstable baseline, `1 GB` RAM, `x86_64`, `Ubuntu 22.04`, Always Free)**. Stack: Python 3.11 `venv` + `systemd` + **Caddy** (Docker reserved for future Ampere A1 Flex expansion). Two account items still pending Founder confirmation: (1) Free Tier vs PAYG, (2) exclusive dedication to AgentCloud.

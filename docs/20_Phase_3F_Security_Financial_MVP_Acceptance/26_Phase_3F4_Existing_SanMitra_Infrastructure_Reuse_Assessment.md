@@ -80,3 +80,5 @@
 2. **Existing OCI Mumbai VM Confirmed (`instance-20260729-1637`):** `Always Free`, `VM.Standard.E2.1.Micro` (`1 OCPU`, `1 GB` RAM, `0.48 Gbps`, `x86_64`), `Canonical Ubuntu 22.04`, `India West (Mumbai)` (`ap-mumbai-1`), `nextrade-vcn` confirmed free to reuse.
    - Fits **AgentCloud alone** (`~304 MB` peak vs `1,024 MB` total) with India processing residency at **`$0/mo`**.
    - **Too small to co-host `sanmitra_unified-Next`** — leave `sanmitra_unified-Next` untouched on Render Starter (`$7/mo`).
+
+- **Superseded Notice (15 December 2026):** Earlier `Option B` (separate paid Render Standard service) is **superseded** by the confirmed Founder decision **`OPS-D01`: OCI Mumbai (`instance-20260729-1637`, `29`–`32`)**. Existing SanMitra Render applications remain completely untouched.

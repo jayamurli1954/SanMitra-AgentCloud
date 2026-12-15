@@ -100,3 +100,12 @@ Founder screenshots confirmed two existing infrastructure facts:
 - **Backend:** OCI Mumbai `instance-20260729-1637` (`$0/mo`, `1 GB`, x86_64) — Linux RSS re-verification required in staging
 - **Database & Auth:** Supabase `ap-south-1` (Mumbai) — Free (`$0`, synthetic staging only) → **Pro (`$25/mo`, pilot/prod)**
 - **SMTP:** Resend Free (`$0/mo`, 100/day)
+
+
+---
+
+## Confirmed Founder Decision — OCI Mumbai Selected (15 December 2026)
+
+- **`OPS-D01` Confirmed:** **OCI Mumbai (`ap-mumbai-1`, existing `VM.Standard.E2.1.Micro`)** is selected as the primary hosting platform for SanMitra AgentCloud, **superseding** the earlier Render Standard proposal (retained above as historical decision context).
+- **Preferred Stack:** Python 3.11 `venv` + `systemd` + single FastAPI worker (`127.0.0.1:8000`) + **Caddy** (same-origin HTTPS + React static SPA). Docker deferred to future Ampere A1 multi-agent expansion.
+- See **`29`–`32`** for complete decision record, secure runbook, staging capacity plan, and risk assessment.

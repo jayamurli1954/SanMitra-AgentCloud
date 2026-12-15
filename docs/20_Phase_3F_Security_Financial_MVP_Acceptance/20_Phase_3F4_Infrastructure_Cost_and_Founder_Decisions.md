@@ -143,3 +143,13 @@ Scale compute/database tiers **only** when observed metrics cross thresholds:
 - **Confirmed Vercel Hobby status:** Commercial SaaS use is prohibited; do **not** run paying customers on Vercel Hobby.
 - **Updated `OPS-D01` recommendation:** Evaluate **existing OCI Mumbai `instance-20260729-1637` (`$0/mo`, `1 GB`, `ap-mumbai-1`)** first for AgentCloud alone; **AWS Lightsail Mumbai (`$12/mo`, `2 GB`)** or **Render Standard (`$25/mo`, `singapore`)** as paid fallbacks.
 - **Updated `OPS-D05` note:** Current authorized expenditure remains **`₹0`**. Proposed pilot ceiling can drop from `₹6,500/mo` to **`₹3,500/mo`** if OCI Mumbai meets staging RAM/latency/availability checks.
+
+
+---
+
+## Confirmed `OPS-D01` & Extended Register (`OPS-D09`–`OPS-D10`) (15 December 2026)
+
+- **`OPS-D01` (Confirmed by Founder):** **OCI Mumbai (`ap-mumbai-1`, `instance-20260729-1637`)** — replaces earlier Render Standard proposal (`$70/mo` Render baseline retained historically only).
+- **`OPS-D09` (Proposed):** **Caddy on OCI VM** serving both React static SPA and `/api/v1/*` reverse proxy (same-origin); Cloudflare Pages fallback.
+- **`OPS-D10` (Proposed):** Evaluate **OCI Ampere A1 Flex (`ARM64`, up to `2 OCPU / 12 GB` Always Free)** + Docker when load/multi-agent growth requires it (do **not** delete existing Micro VM).
+- **Revised Pilot Cost:** `~$25–$27/mo` pre-tax (`~$34–$36/mo` incl. est. GST/FX/buffer); staging target `₹0/mo`. See `32_Phase_3F4_OCI_Cost_Quota_and_Operational_Risk_Assessment.md`.

@@ -51,3 +51,5 @@
 | **Render Standard** | `2 GB` RAM / `1 CPU`, `singapore` | `$25/mo` | Cloudflare Pages (`$0`) | No (Singapore) | Managed PaaS fallback; easiest ops. |
 
 > **Vercel Hobby warning:** Existing Vercel account is confirmed **`Hobby`** — personal/non-commercial use only. Switch paying frontends to **Cloudflare Pages (`$0`)** or **same-VM Caddy (`$0`)** rather than paying `$20/seat/mo` for Vercel Pro.
+
+- **Superseded Notice (15 December 2026):** Render Standard (`$25/mo`) is retained above as historical baseline. Active selected platform is **OCI Mumbai (`29`–`32`)**: `$0/mo` staging, `~$25–$27/mo` pre-tax (`~$34–$36/mo` w/ GST/FX/buffer) pilot.
