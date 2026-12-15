@@ -70,3 +70,13 @@
 - Protects MitraBooks, LegalMitra, GruhaMitra, and MandirMitra from parser memory spikes, dependency downgrades, and shared-process outages.
 - Reuses existing SanMitra Render account, `sanmitratech.in` DNS (`agentcloud.sanmitratech.in` — no DNS changes authorized yet), operational runbooks, and (subject to plan/capacity verification) frontend hosting/SMTP.
 - Keep **Option C** (independent Hostinger India KVM 2 / Supabase Pro) as the fallback if India processing residency (`OP-R04`) becomes mandatory for paying customers.
+
+
+---
+
+## Verified OCI & Vercel Account Update (15 December 2026)
+
+1. **Vercel Account Confirmed `Hobby` (`$0/mo`):** Prohibits commercial SaaS use. Do **not** host paying AgentCloud (or MitraBooks/LegalMitra/GruhaMitra/MandirMitra) customers on Vercel Hobby. Use **Cloudflare Pages (`$0`, commercial allowed)** or **Caddy static serving on the backend VM (`$0`)**.
+2. **Existing OCI Mumbai VM Confirmed (`instance-20260729-1637`):** `Always Free`, `VM.Standard.E2.1.Micro` (`1 OCPU`, `1 GB` RAM, `0.48 Gbps`, `x86_64`), `Canonical Ubuntu 22.04`, `India West (Mumbai)` (`ap-mumbai-1`), `nextrade-vcn` confirmed free to reuse.
+   - Fits **AgentCloud alone** (`~304 MB` peak vs `1,024 MB` total) with India processing residency at **`$0/mo`**.
+   - **Too small to co-host `sanmitra_unified-Next`** — leave `sanmitra_unified-Next` untouched on Render Starter (`$7/mo`).

@@ -35,3 +35,19 @@
 ## 3. Proposed Domain & Route Structure (No DNS Changes Authorized)
 - Frontend domain: **`agentcloud.sanmitratech.in`** (independent AgentCloud React SPA, approved Concept A logo, separate tagline).
 - Backend API: **`https://api-agentcloud.sanmitratech.in`** (or existing Render service URL) keeping AgentCloud's exact tested `/api/v1/*` routes intact with zero unnecessary route rewrites.
+
+
+---
+
+## Updated Cost Comparison — OCI Mumbai & Non-Render Alternatives (Verified 15 December 2026)
+
+| Option | Backend Specs & Region | Monthly Backend Cost | Frontend (`agentcloud.sanmitratech.in`) | India Processing Residency? | Notes / Caveats |
+|---|---|---:|---|---|---|
+| **OCI `instance-20260729-1637` (Existing, `Always Free`)** | `1 OCPU`, **`1 GB` RAM**, `x86_64`, `Ubuntu 22.04`, **`ap-mumbai-1`** | **`$0/mo`** | Caddy on VM or Cloudflare Pages (`$0`) | **Yes (Mumbai)** | Idle reclamation risk (`<20%` 7d); self-managed Linux; AgentCloud **alone** (not shared w/ `unified-Next`). |
+| **Railway Hobby** | Usage-based (`$10/GB RAM`, `$20/vCPU`), `Singapore` | `~$5–$10/mo` | Cloudflare Pages (`$0`) | No (Singapore) | No `512 MB → 2 GB` cliff; `$5/mo` min credit. |
+| **Fly.io** | `1 GB` shared CPU, **`bom` Mumbai** | `~$7–$9/mo` | Cloudflare Pages (`$0`) | **Yes (Mumbai)** | Per-second billing; India egress `$0.12/GB`. |
+| **AWS Lightsail** | `2 GB` RAM / `2 vCPU` / `60 GB` SSD, **`ap-south-1` Mumbai** | **`$12/mo`** | Cloudflare Pages (`$0`) | **Yes (Mumbai)** | Fixed bill, INR + GST invoicing, 1.5 TB transfer. |
+| **DigitalOcean Droplet** | `2 GiB` RAM / `1 vCPU` / `50 GB` SSD, **Mumbai** | `$12/mo` | Cloudflare Pages (`$0`) | **Yes (Mumbai)** | Fixed bill, USD billing. |
+| **Render Standard** | `2 GB` RAM / `1 CPU`, `singapore` | `$25/mo` | Cloudflare Pages (`$0`) | No (Singapore) | Managed PaaS fallback; easiest ops. |
+
+> **Vercel Hobby warning:** Existing Vercel account is confirmed **`Hobby`** — personal/non-commercial use only. Switch paying frontends to **Cloudflare Pages (`$0`)** or **same-VM Caddy (`$0`)** rather than paying `$20/seat/mo` for Vercel Pro.

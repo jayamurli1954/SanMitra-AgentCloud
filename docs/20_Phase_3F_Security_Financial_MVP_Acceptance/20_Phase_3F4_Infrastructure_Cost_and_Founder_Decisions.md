@@ -125,3 +125,21 @@ Scale compute/database tiers **only** when observed metrics cross thresholds:
 - **`OPS-D02` (Region):** Supabase `ap-south-1` (Mumbai) for DB & Auth; explicitly note Render backend runs in `singapore` (processing outside India) vs Hostinger Mumbai.
 - **`OPS-D03` (Auth & DB):** **Cannot reuse `sanmitra_unified-Next` symmetric `HS256` JWTs.** Retain Supabase Free (synthetic staging only) → Pro (`$25/mo`, pilot/prod).
 - **`OPS-D05` (Expenditure Ceiling):** Current authorized expenditure remains **`₹0`**; proposed pilot ceiling **`₹6,500/mo`** (or lower if existing PG/hosting confirmed reusable). Confirm Vercel plan (Hobby prohibits commercial SaaS!). See `27_Phase_3F4_Unified_Deployment_Options_and_Cost_Comparison.md`.
+
+
+---
+
+## Verified `$0` Staging / `~$25/mo` Pilot Update (15 December 2026)
+
+| Layer | Staging (Synthetic Data) | Pilot (≤5 Paying Businesses) |
+|---|---|---|
+| **Frontend (`agentcloud.sanmitratech.in`)** | Caddy on OCI VM or Cloudflare Pages (**`$0`**, commercial allowed — **replaces Vercel Hobby**) | Same (**`$0`**) |
+| **Backend (FastAPI + `spawn` parser)** | **OCI `instance-20260729-1637` Mumbai** (`VM.Standard.E2.1.Micro`, `1 GB`, **`$0`**) | Same (**`$0`**); fallback: **AWS Lightsail Mumbai (`$12/mo`, `2 GB`/`2 vCPU`)**, **Fly.io `bom` (`~$7–$9/mo`, `1 GB`)**, or **Railway Hobby (`~$5–$10/mo`, Singapore)** |
+| **Database + Auth** | Supabase Free (`ap-south-1`, **`$0`**, synthetic only) | **Supabase Pro** (`ap-south-1`, **`$25/mo`**, 7d daily backups, no auto-pause) |
+| **SMTP** | Resend Free (`$0`, 100/day) | Resend Free (`$0`) |
+| **Total (pre-tax)** | **`₹0 / $0`** | **`~$25/mo` (~₹2,150–₹2,200/mo)** *(vs ~$50–$70/mo on Render/Vercel)* |
+| **Est. Total incl. 18% GST + FX + 15% buffer** | **`₹0 / $0`** | **`~$34/mo` (~₹2,900–₹3,000/mo)** |
+
+- **Confirmed Vercel Hobby status:** Commercial SaaS use is prohibited; do **not** run paying customers on Vercel Hobby.
+- **Updated `OPS-D01` recommendation:** Evaluate **existing OCI Mumbai `instance-20260729-1637` (`$0/mo`, `1 GB`, `ap-mumbai-1`)** first for AgentCloud alone; **AWS Lightsail Mumbai (`$12/mo`, `2 GB`)** or **Render Standard (`$25/mo`, `singapore`)** as paid fallbacks.
+- **Updated `OPS-D05` note:** Current authorized expenditure remains **`₹0`**. Proposed pilot ceiling can drop from `₹6,500/mo` to **`₹3,500/mo`** if OCI Mumbai meets staging RAM/latency/availability checks.

@@ -80,3 +80,23 @@ flowchart LR
 Read-only audit of `D:\sanmitra_unified-Next` (`render.yaml`, `requirements.txt`, `STAGING_SETUP_COMPLETE.md`) confirmed:
 - Existing Render service `sanmitra-unified-next-staging-sg` is **`plan: starter` (`512 MB`), `region: singapore`**, pinned to **`fastapi==0.109.1`**, **`SQLAlchemy==2.0.25`**, and symmetric **`HS256`** JWTs — **incompatible** with AgentCloud's `fastapi==0.165.2`, `SQLAlchemy==2.1.10`, asymmetric JWKS auth, and `~304 MB` parser RSS floor.
 - **Updated recommendation:** **`Option B` — Separate AgentCloud service inside the existing SanMitra Render account** (reusing account, DNS `agentcloud.sanmitratech.in`, and operational runbooks while protecting MitraBooks, LegalMitra, GruhaMitra, and MandirMitra). See `26`–`28`.
+
+
+---
+
+## Verified OCI Mumbai & Vercel Hobby Addendum (15 December 2026)
+
+Founder screenshots confirmed two existing infrastructure facts:
+1. **OCI Tenancy (`jayamurli1954`, `India West (Mumbai)` / `ap-mumbai-1`):**
+   - Existing VM `instance-20260729-1637` (**`Always Free`**, currently `Stopped`), **`VM.Standard.E2.1.Micro`** (`1 OCPU`, **`1 GB` RAM**, `0.48 Gbps`, `x86_64`, non-resizable), OS **`Canonical Ubuntu 22.04`** (`2026.07.17-0`), VCN **`nextrade-vcn`** (confirmed free to reuse).
+   - Dedicated to AgentCloud alone: `~304 MB` measured peak vs `1,024 MB` total (**double** Render Starter's `512 MB`), **true India processing residency (`OP-R04`)**, **`$0/mo`**. Do **not** co-host `sanmitra_unified-Next` on this 1 GB VM.
+   - Caveats: OCI Always Free idle-reclamation policy (`<20%` CPU+network over 7d; PAYG tenancy reduces abrupt termination risk) and self-managed Linux ops (SSH key-only, `ufw`/OCI Security List, OS patching, Caddy TLS).
+2. **Existing Vercel Account is `Hobby` (`$0/mo`):**
+   - **Prohibits commercial SaaS use** under Vercel Terms of Service — staging only, never paying customers.
+   - Commercial-compliant **`$0/mo`** replacements: **Cloudflare Pages** or **Caddy serving `frontend/dist/` directly on the OCI Mumbai VM** (same-origin, simplest CORS).
+
+**Updated Recommended Architecture (`$0` Staging / `~$25/mo` Pre-Tax Pilot):**
+- **Frontend:** Caddy on OCI VM or Cloudflare Pages (`$0/mo`, commercial allowed)
+- **Backend:** OCI Mumbai `instance-20260729-1637` (`$0/mo`, `1 GB`, x86_64) — Linux RSS re-verification required in staging
+- **Database & Auth:** Supabase `ap-south-1` (Mumbai) — Free (`$0`, synthetic staging only) → **Pro (`$25/mo`, pilot/prod)**
+- **SMTP:** Resend Free (`$0/mo`, 100/day)
