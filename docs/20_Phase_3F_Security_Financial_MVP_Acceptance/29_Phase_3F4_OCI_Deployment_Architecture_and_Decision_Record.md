@@ -65,3 +65,13 @@ flowchart LR
 | **OPS-D08** | Browser Automation | Existing tools initially | Proposed |
 | **OPS-D09** | Frontend Serving | **Caddy** on OCI VM (same-origin); Cloudflare Pages fallback | Proposed |
 | **OPS-D10** | Future Scaling | Evaluate OCI Ampere A1 Flex (`ARM64` + Docker) when capacity/load requires | Proposed |
+
+
+---
+
+## 5. Closed Founder Confirmations — Phase 3F.4.2A (15 December 2026)
+
+Both previously pending account items are now **closed**:
+- **Subscription Type:** **Always Free Tier (NOT PAYG)** — confirmed by Founder.
+- **Exclusive Dedication:** `instance-20260729-1637` is **not required for NexTrade** and is **dedicated exclusively to SanMitra AgentCloud** — confirmed by Founder (`AD-1`, `FD-1`, `ap-mumbai-1`).
+- **Remaining caveat:** Do **not** assume every other resource inside `nextrade-vcn` is unused without inspecting `nextrade-vcn` security lists, route tables, and subnets first.

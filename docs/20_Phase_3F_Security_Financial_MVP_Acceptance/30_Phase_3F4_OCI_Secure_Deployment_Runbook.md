@@ -50,3 +50,5 @@
 - **Deployment & Rollback:** Keep immutable timestamped release dirs (`/opt/agentcloud/releases/<sha>`) + symlink `/opt/agentcloud/current`. Rollback = repoint symlink + `systemctl restart agentcloud-api`.
 - **VM Restart Recovery:** Both `agentcloud-api` and `caddy` enabled via `systemctl enable`; verify auto-recovery after reboot in staging.
 - **Backup & Restore:** Managed Supabase daily backups + pre-migration snapshot + scheduled restore verification drill into disposable scratch DB (`OP-R03`, **never** disable `FORCE RLS`).
+
+- **Phase 3F.4.2A Status (15 December 2026):** Execution stopped cleanly prior to VM startup/hardening because `oci` CLI is not installed and the original OCI SSH private key was not located on this workstation. See `33` for safe recovery options and `34` for exact Phase 3F.4.2B commands.

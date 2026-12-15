@@ -47,3 +47,5 @@
 | **Regional capacity (`A1.Flex`)** | `Out of capacity` in `ap-mumbai-1` | Keep existing `E2.1.Micro` intact; never delete it to gamble on A1 availability |
 | **Self-managed Linux VM** | Unpatched OS / misconfigured `ufw` exposes API | Strict runbook (`30`): key-only SSH, restricted IP, `unattended-upgrades`, loopback FastAPI |
 | **India residency (`OP-R04`)** | VM & DB in Mumbai do **not** guarantee 100% India-only processing | Keep **`OP-R04` open** until SMTP (Resend), CDN (if added), telemetry, backups, support access, and subprocessors are verified |
+
+- **Confirmed Tenancy Status (15 December 2026):** Always Free Tier (**not PAYG**); `instance-20260729-1637` (`AD-1`, `FD-1`, `ap-mumbai-1`) confirmed exclusively available for AgentCloud. Idle-reclamation policy remains active.

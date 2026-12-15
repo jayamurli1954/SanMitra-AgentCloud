@@ -31,3 +31,5 @@
 - **Pass:** `1 GB` Micro VM stays `<80%` peak RAM with `0` OOM kills and acceptable burst latency → proceed to **Phase 3F.5** pilot acceptance.
 - **Tight / Fail:** Any OOM kill, sustained swap thrashing, or unacceptable `1/8 OCPU` latency → evaluate **OCI Ampere A1 Flex (`ARM64`, `2 OCPU / 12 GB` Always Free)** (verify `ap-mumbai-1` capacity & full `aarch64` lockfile compatibility) or **AWS Lightsail Mumbai (`$12/mo`, `2 GB / 2 vCPU`)**.
 - **Rule:** Do **not** assume `1 GB` is sufficient for paying customers until this staging acceptance checklist passes with recorded Linux evidence.
+
+- **Phase 3F.4.2A Status (15 December 2026):** Baseline Linux measurements have **not yet been collected** because SSH access to `instance-20260729-1637` is blocked pending location/recovery of the original SSH private key (see `33`). Windows `~304 MB` numbers remain unverified on Linux.

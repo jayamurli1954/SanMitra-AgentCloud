@@ -83,3 +83,5 @@ The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://git
 - **Existing SanMitra Infrastructure Reuse (`26`–`28`):** Added read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33**. Same-service Render reuse (`Option A`) is blocked by `512 MB` Starter RAM, `fastapi 0.109.1`/`SQLAlchemy 2.0.25` conflicts, and `HS256` auth mismatch. Recommended **Option B** (separate AgentCloud service in existing Render account, preserving independent repo, DB, auth, and entitlements).
 
 - **Confirmed Hosting Platform (`OPS-D01`):** **OCI Mumbai (`ap-mumbai-1`, existing `VM.Standard.E2.1.Micro`, Always Free)** — Python 3.11 `venv` + `systemd` + **Caddy** (same-origin React SPA + FastAPI). Supersedes Render Standard proposal (`29`–`32`). Existing SanMitra Render apps untouched. Staging target: `₹0/mo`; pilot est. `~$25–$27/mo` pre-tax (Supabase Pro).
+
+- **Phase 3F.4.2A Status (`33`, `34`):** Both Founder confirmations closed (Always Free Tier, dedicated VM). Stopped cleanly prior to VM start pending location/recovery of the original OCI SSH private key (no password/root SSH, no replacement key generated without approval).

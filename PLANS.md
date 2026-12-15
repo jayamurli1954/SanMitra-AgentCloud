@@ -72,3 +72,5 @@ See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Imp
 - **Existing SanMitra Ecosystem Reuse (`26`–`28`):** Completed read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33** (unmerged). Recommends **Option B** (separate AgentCloud service in existing Render account). Zero modifications to reference repos, Render, DNS, or external services.
 
 - **Confirmed `OPS-D01` (`29`–`32`):** OCI Mumbai (`instance-20260729-1637`, `VM.Standard.E2.1.Micro`) selected as primary AgentCloud host; `PR #33` remains **draft and unmerged**. Do not start VM, modify VCN/DNS, convert to PAYG, or provision Supabase until Phase 3F.4.2 authorization.
+
+- **Phase 3F.4.2A (`33`, `34`):** Stopped cleanly per Section 4 & 11 stop conditions (original OCI SSH private key & `oci` CLI not present on workstation). PR #33 remains draft and unmerged awaiting key location/recovery approval.
