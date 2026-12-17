@@ -1,9 +1,9 @@
 # Phase 3F.4.2A — OCI Instance Inspection & Baseline Report
 
-- **Status:** `Stage 2B.1 Blocked — OCI Console returned "unable to start, too many requests for the tenant" (three attempts across ~11 hours, Work requests empty)`
-- **Date:** 15–16 December 2026
+- **Status:** `Stage 2B.1 Blocked (OCI-F03 Root Cause Identified) — 500 InternalError: Out of host capacity. in ap-mumbai-1 AD-1 for VM.Standard.E2.1.Micro`
+- **Date:** 15–17 December 2026
 - **Additional Expenditure:** `₹0 / $0`
-- **VM remains `Stopped`; no Run Command executed, no SSH key installed, no Console Connection created, no OCI/VCN/NSG/IAM changes made, no private key or passphrase displayed, uploaded, or committed.**
+- **VM remains `Stopped`; no retries executed, no Run Command executed, no SSH key installed, no Console Connection created, no OCI/VCN/NSG/IAM changes made, no private key or passphrase displayed, uploaded, or committed.**
 
 ---
 
@@ -67,6 +67,7 @@ Stage 1 key generation was executed interactively by the Founder with a passphra
 |---|---|---|---|
 | **`OCI-F01`** | **High (pre-hardening)** | Subnet default Security List permits `TCP 22` (SSH) from `0.0.0.0/0` (entire internet). No NSGs are attached. | **Open.** *Correction from Stage 2A note:* **OCI Security Lists and NSGs are additive** (union of all allow rules). Adding a restrictive NSG **will NOT override** a permissive subnet Security List rule. Remediation in Phase 3F.4.2B must either: (a) narrow the subnet Security List **only after** confirming no other resources depend on it, or (b) move the instance to a dedicated subnet with a dedicated restricted Security List / NSG, plus configure host-level `ufw` inside Ubuntu. |
 | **`OCI-F02`** | **Medium (recovery blocker)** | `Compute Instance Run Command` is toggled `Enabled` in metadata, but status shows `Plugin Compute Instance Run Command not present for instance ...` while Stopped. | **Open / Unverified.** Do **not** assume Run Command works until fresh Oracle Cloud Agent status is observed after controlled VM startup, IAM permissions are confirmed, and execution privileges are verified. |
+| **`OCI-F03`** | **High (startup blocker)** | Controlled startup of `instance-20260729-1637` failed across 3 Console attempts (`~09:52`, `~10:04`, `~20:57 IST`, `16 Dec 2026`) with `"unable to start, too many requests for the tenant"` and empty `Work requests`. Single authorized Cloud Shell CLI diagnostic (`17 Dec 2026, 04:25:15 UTC / 09:55:15 IST`, `--no-retry`) revealed the underlying OCI API error: **HTTP `500 InternalError` — `"Out of host capacity."`** in `ap-mumbai-1` `AD-1` for `VM.Standard.E2.1.Micro`. | **Open / Root Cause Identified.** Tenancy (`Active`), IAM permissions, and `1/2` Compute quota are healthy; physical host capacity for `VM.Standard.E2.1.Micro` in `ap-mumbai-1` `AD-1` is currently exhausted. Awaiting independent ChatGPT review and Founder decision on recovery vs contingency options. |
 
 ### Pre-Start Startup Risk Assessment (Booting with `OCI-F01` Open)
 - **Exposure:** While running with `TCP 22` open to `0.0.0.0/0` and an unverified Ubuntu OS firewall, the VM can receive automated SSH brute-force probes from the internet.
@@ -152,7 +153,19 @@ fi
 - **Tenancy & Announcements Check (16 December 2026):**
   - Tenancy `jayamurli1954` status: **`Active`** (green), Home region `BOM` (`ap-mumbai-1`).
   - Announcements: Only future scheduled IAM maintenance (`Dec 20, 2026, 15:30–19:30 UTC`); no active Compute outage or account/reclaim notice.
-- **Assessment:** Account suspension, quota exhaustion, queued work requests, and active outage announcements are all **ruled out**. Persistent `"unable to start, too many requests for the tenant"` across an 11-hour window indicates either an **OCI `ap-mumbai-1` Always Free control-plane/capacity throttle** or a **Console-level rate limit** requiring either a raw `opc-request-id` diagnostic (e.g., via OCI Cloud Shell under separate authorization) or Oracle Free Tier escalation. (Do **not** click `Reboot` on a `Stopped` VM, do **not** click `Terminate`, do **not** create a new VM, and do **not** upgrade to PAYG.)
+- **Cloud Shell Pre-Flight (16 December 2026, Read-Only, ₹0):**
+  - `ap-mumbai-1` confirmed as home region (`status: READY`).
+  - `oci compute instance get` confirmed `instance-20260729-1637` (`VM.Standard.E2.1.Micro`, `AD-1`, `lifecycle-state: STOPPED`) with IAM read access working and OCID kept in local shell variable only.
+- **Single Controlled Cloud Shell Startup Diagnostic (17 December 2026, `--no-retry`, ₹0):**
+  - **Command time:** `2026-12-17T04:24:32Z` (`09:54:32 IST`) | **Error timestamp:** `2026-12-17T04:25:15.529699+00:00` (`09:55:15 IST`)
+  - **HTTP Status:** `500` | **Service Error Code:** `InternalError` | **Target Service:** `compute` (`instance_action`)
+  - **Message:** `"Out of host capacity."`
+  - **Sanitization:** Instance OCID and `opc-request-id` redacted from repository documentation.
+  - **Retried?** **No** (`--no-retry`, stopped immediately after single attempt per Founder authorization).
+- **Assessment (qualified per 17 Dec 2026 independent review):**
+  - **Confirmed API evidence:** The single `START` attempt returned HTTP `500 InternalError` (`"Out of host capacity."`) at `2026-12-17T04:25:15.529699+00:00` (`09:55:15 IST`), establishing host capacity as the reported reason for **this specific startup failure** on `instance-20260729-1637` in `ap-mumbai-1` `AD-1`.
+  - **Inferred / unverified (do not overclaim):** This single error does **not** conclusively prove that every host in `ap-mumbai-1` is full, how long the shortage will last, or that every IAM/account configuration is healthy. However, it provides sufficient evidence to stop investigating SSH config and Compute quota as the primary cause of `OCI-F03`.
+  - **Phase 3F.4.2A status:** Remains **Blocked** — do **not** mark infrastructure inspection complete. (Do **not** click `Reboot` on a `Stopped` VM, do **not** click `Terminate`, do **not** create a new VM without authorization, and do **not** upgrade to PAYG.)
 
 ---
 
