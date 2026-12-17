@@ -1,9 +1,9 @@
 # Phase 3F.4 — Controlled Ampere A1 Provisioning Plan (`sanmitra-agentcloud-01`)
 
-- **Status:** `Proposed — Documentation-Only Launch Plan (NOT Provisioned; Awaiting Review & Founder Authorization)`
+- **Status:** `Launch Attempt Blocked — Out of capacity for VM.Standard.A1.Flex in ap-mumbai-1 AD-1 (Single Attempt, Zero Partial Resources)`
 - **Date:** 17 December 2026
 - **Target Incremental Expenditure:** `₹0 / $0` (Always Free Tier only; no PAYG upgrade)
-- **Prerequisite Gate:** Must complete **`38_Phase_3F4_PreLaunch_Security_Gate_OCI_F01.md`** (pre-launch SSH hardening) **before** launching this instance.
+- **Pre-Launch Security Gate:** **`38_Phase_3F4_PreLaunch_Security_Gate_OCI_F01.md`** completed (`TCP 22` restricted to `<FOUNDER_PUBLIC_IP>/32`).
 
 ---
 
@@ -57,3 +57,16 @@ Before clicking **Create** (when separately authorized), verify every item below
 9. **Boot volume:** Check **Specify a custom boot volume size** → **`50` GB** (leave VPU at default `10`).
 10. Click **Create** **once only** (no automated retry loops if `Out of host capacity.` is returned).
 11. If `PROVISIONING` → `RUNNING`: record Public IP, test key-only SSH from Founder IP (`ssh -i C:\Users\Muralidhar\.ssh\oci_agentcloud_ed25519 ubuntu@<PUBLIC_IP>`), and complete **Phase 3F.4.2A Linux Baseline Inspection** before any deployment.
+
+---
+
+## 4. Single Controlled Launch Outcome (17 December 2026)
+
+- **Attempt Time:** `~12:49 IST` (`~07:19 UTC`), **1 attempt only** (no automated retries).
+- **Exact OCI Console Error:**
+  > `API Error — Out of capacity for shape VM.Standard.A1.Flex in availability domain AD-1.`
+- **Post-Failure Read-Only Verification (`oci compute instance list` & `oci bv boot-volume list`):**
+  - **Partial instances created:** `0` (`instance-20260729-1637` `VM.Standard.E2.1.Micro` remains `STOPPED`).
+  - **Partial boot volumes created:** `0` (`instance-20260729-1637 (Boot Volume)` `47 GB` `AVAILABLE` only).
+  - **Additional expenditure:** `₹0 / $0`.
+- **Conclusion:** In `ap-mumbai-1` (1-AD region, `AD-1`), **both** Always Free shapes (`VM.Standard.E2.1.Micro` and `VM.Standard.A1.Flex` `2 OCPU / 12 GB`) are empirically reporting physical host capacity exhaustion on 17 December 2026. Preserving `instance-20260729-1637` (`Stopped`) and `nextrade-vcn` (`TCP 22` hardened); halting further OCI launch attempts pending independent ChatGPT review of contingency hosting options (Report `35`) while proceeding with **Track B** local implementation on an isolated branch.
