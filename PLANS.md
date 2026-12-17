@@ -1,6 +1,8 @@
 # SanMitra AgentCloud Plans
 
-Phase 0–2, Phase 3A, Phase 3B (`3B.0`–`3B.6`), **Nine-Agent Legal AI Workforce Plan (PR #13)**, **Phase 3C Secure Financial Ingestion (PR #28)**, **Phase 3D CFO Intelligence & Business Brief (PR #29)**, and **Phase 3E Customer Dashboard & Reports (PR #30 merged at `64e60fab`)** are complete. **Phase 3F.1 (Acceptance Planning)** is submitted on `phase3f/security-financial-mvp-acceptance`; **Phase 3F.2–3F.5** await Founder authorization.
+Current checkpoint (17 December 2026): PR #32 merged at `cb776407`. Governance and Track B1 only are authorized. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
+
+## Historical phase records
 
 | Phase | Objective | Status / exit gate |
 |---|---|---|
@@ -28,7 +30,7 @@ Phase 0–2, Phase 3A, Phase 3B (`3B.0`–`3B.6`), **Nine-Agent Legal AI Workfor
 | Post-MVP | Shared Financial & Regulatory Intelligence Engine & Creditor Liability Intelligence (`CLI-001`–`CLI-008`) | **Strategic proposal recorded** (`docs/21_Post_MVP_Financial_Regulatory_Intelligence/`); awaiting future Founder approval & primary-source legal verification. |
 | Legal AI | 9-agent strict reuse-only Legal AI Workforce (5 R1 + 4 R2 incl. shared `#16` Compliance Calendar) | **Portfolio approved (14 Dec 2026); implementation deferred** behind finance-first roadmap — see [`docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md`](docs/12_Legal_AI_Workforce/00_Revised_Legal_AI_Workforce_Reuse_Plan.md) |
 
-## Phase 3A scope boundary
+## Historical Phase 3A scope boundary
 
 Allowed: application skeleton, architecture decision records, minimal liveness/connectivity demonstration, configuration and migration scaffolding, safe error/logging conventions, focused tests, CI foundation, local setup instructions, and phase-correct documentation.
 
@@ -46,7 +48,7 @@ Not included: authentication, workspace/tenant implementation, entitlements, wor
 See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md) and [`docs/08_Implementation/06_Phase_2_Correction_Register.md`](docs/08_Implementation/06_Phase_2_Correction_Register.md).
 
 
-## Phase 3F.3 Final Browser Acceptance Status (`BA-F01`–`BA-F10`)
+## Historical review record — Phase 3F.3 Final Browser Acceptance Status (`BA-F01`–`BA-F10`)
 
 - **Branch:** `phase3f/browser-customer-acceptance` (draft **PR #32**, unmerged).
 - **Consolidated Matrix:** [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).

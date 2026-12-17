@@ -2,7 +2,9 @@
 
 SanMitra AgentCloud is an independent commercial product. The first product is the CFO Agent with an integrated Business Brief. It is intended to give small and medium businesses traceable financial decision support while they retain their accounting systems.
 
-## Project status
+Current checkpoint (17 December 2026): PR #32 merged at `cb776407`. Governance and Track B1 only are authorized. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
+
+## Historical phase records
 
 - Phase 0 foundation and strategy: complete.
 - Phase 1 product requirements and architecture planning: complete; source documents retain draft/proposed status where decisions remain open.
@@ -35,11 +37,11 @@ SanMitra AgentCloud is an independent commercial product. The first product is t
 - Reference repositories `D:\sanmitra_unified-Next` and `D:\SSDV` are read-only.
 - No production deployment, paid infrastructure, customer data, or external AI use without founder approval.
 
-## Current foundation
+## Historical Phase 3A foundation
 
 Phase 3A establishes a minimal backend health API, a minimal frontend-to-backend connectivity surface, local configuration, database/migration scaffolding, architecture decisions, and no-install CI checks. It does not implement authentication, tenancy, entitlements, workbook ingestion, financial calculations, customer dashboards, or production hosting.
 
-## Local development
+## Historical Phase 3A local setup
 
 See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01_Local_Development.md). Dependency manifests are intentionally prepared without installation. Install only after package and security review is approved. Backend health checks can be run with the already available local Python environment; frontend build and live connectivity depend on the separately approved npm install.
 
@@ -59,7 +61,7 @@ See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01
 The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud). Work proceeds through a scoped pull request and independent review. A local checkout does not prove that Codex Cloud has mounted this repository or its references.
 
 
-## Phase 3F.3 Final Browser Acceptance (`BA-F01`–`BA-F10`)
+## Historical review record — Phase 3F.3 Final Browser Acceptance (`BA-F01`–`BA-F10`)
 
 - Draft **PR #32** (`phase3f/browser-customer-acceptance`, unmerged) includes the final Phase 3F.3 browser acceptance matrix at [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md) and `16` archived screenshots (`01`–`16`).
 - Real-browser onboarding, all 9 customer modules, `invalid_zip.xlsx` `422`, `viewer`/`analyst` role enforcement, `Copy`/`Download Markdown`/`Print` Brief exports, `RI-MVP-01` aged-creditors advisory safety, `BA-F03` live post-revocation concealment (`~46s–54.97s`, zero `₹` remaining), and `BA-F07` live TCP socket disconnect checks are documented honestly alongside 3 minor findings (`BA-GAP-01`–`BA-GAP-03`).
