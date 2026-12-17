@@ -57,5 +57,5 @@
 ---
 
 ## 3. Recommended Immediate Next Step (Awaiting Authorization)
-1. Approve **Track B** Workstreams 1, 3, 4, and 5 (`₹0`, zero cloud changes) to keep the `10 Jan 2027` MVP target on track during the 48-hour `OCI-F03` window.
-2. Keep **Phase 3F.4.2A** marked **`Blocked`** until either `instance-20260729-1637` starts or an alternative host (`Ampere A1` or paid fallback) is separately authorized.
+1. Approve **Track B** Workstreams 1, 3, 4, and 5 (`₹0`, zero cloud changes) to keep the `10 Jan 2027` MVP target on track during the 48-hour `OCI-F03` window — starting with **ARM64 `manylinux_aarch64` dependency compatibility verification** (`Workstream 5`) and **local synthetic financial validation (`SF-P04`)** (`Workstream 1`).
+2. Keep **Phase 3F.4.2A** marked **`Blocked`** until either `instance-20260729-1637` starts or a separately authorized `VM.Standard.A1.Flex` (`2 OCPU / 12 GB RAM`, `Canonical-Ubuntu-22.04-aarch64-2026.11.05-0`) provisioning test inside `nextrade-vcn` succeeds (or a paid fallback is approved).

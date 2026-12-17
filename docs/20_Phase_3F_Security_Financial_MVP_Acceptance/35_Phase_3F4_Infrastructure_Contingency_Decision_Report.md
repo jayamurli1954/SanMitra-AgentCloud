@@ -43,13 +43,15 @@
 - **CPU, RAM, Storage:** Official Always Free pool is **up to `2 OCPUs` and `12 GB RAM`** (`1,500 OCPU-hours` + `9,000 GB-hours/month`, reduced from legacy 4 OCPU / 24 GB) plus Always Free Block Volume (up to 200 GB total per tenancy) (`Verified (Official Provider Docs)`). *Must be provisioned in Home Region (`ap-mumbai-1`) to remain Always Free.*
 - **Pricing, Taxes, Renewals, Commercial Use:** `₹0 / $0` within Always Free allowance in `ap-mumbai-1` (Home Region); commercial prototypes/small production permitted under Always Free terms, **no SLA**, and **subject to OCI 7-day idle reclaim policy** (if 95th percentile CPU, network, and memory are all `<20%` over 7 days) (`Verified (Official Provider Docs)`).
 - **Indian Data Processing & Residency (`OP-R04`):** `India West (Mumbai)` (`ap-mumbai-1`) — India residency preserved (`Verified`).
-- **App & Dependency Compatibility (`ARM64` Audit — `Open / Needs Empirical Test`):**
-  - `backend/requirements.txt` (`13` lines) & `backend/requirements-dev.txt`:
-    - Pure Python: `alembic==1.20.1`, `fastapi==0.165.2`, `SQLAlchemy==2.1.10`, `uvicorn==0.56.0`, `httpx2==2.18.1`, `openpyxl==3.1.5`, `defusedxml==0.7.1`, `pytest==9.2.0`, `pip-audit==2.10.1`.
-    - **Native/C/Rust wheels requiring `manylinux_aarch64` verification on Python 3.11:** `psycopg[binary]==3.3.10` (`libpq`), `PyJWT[crypto]==2.15.1` (`cryptography`), `fastapi` (`pydantic-core`), and `multiprocessing("spawn")` isolated XLSX parser behavior under `aarch64`.
-  - `frontend/package.json`: `react==19.3.1`, `vite==8.4.2`, `typescript==7.0.2` (`Node ^20.19.0 || >=22.12.0`). Static `dist/` output is arch-independent; building on ARM64 requires verifying Vite 8 / Rollup `linux-arm64-gnu` native bindings.
+- **App & Dependency Compatibility (`B5 Preliminary ARM64 Audit — Verified 17 Dec 2026`):**
+  - **`backend/requirements.lock` (`31` pinned packages) & `backend/requirements-dev.lock` (`61` pinned packages):** Audited every direct & transitive package against PyPI for Python 3.11 `linux_aarch64` (`cp311`/`abi3`) and `none-any` wheels plus SHA-256 lockfile hashes:
+    - **Missing `aarch64` / `any` wheels on PyPI:** **`0`** (`cffi==2.1.1`, `cryptography==51.0.1`, `psycopg==3.3.10`, `psycopg-binary==3.3.10`, `pydantic-core==2.50.5`, `pyjwt==2.15.1`, `fastapi==0.165.2`, `sqlalchemy==2.1.10`, `uvicorn==0.56.0`, `openpyxl==3.1.5`, `defusedxml==0.7.1`, `anyio==4.16.0` all present).
+    - **Missing SHA-256 hashes in lockfiles:** **`0`** (`requirements.lock` and `requirements-dev.lock` already include the `aarch64` wheel hashes).
+  - **`frontend/package-lock.json` (`71` entries):** Already locks `@rolldown/binding-linux-arm64-gnu`, `@typescript/typescript-linux-arm64`, and `lightningcss-linux-arm64-gnu`; built `dist/` assets are static and arch-independent.
+  - **Distinction:** Preliminary wheel & lockfile hash availability is **`Verified`**, while **actual ARM64 Linux runtime acceptance** (live `pytest`, `uvicorn`, and `multiprocessing("spawn")` XLSX parser execution on `aarch64`) remains **`Pending`** until tested on an `ARM64` Linux host/container.
 - **Security & Operational Risks:**
-  - **Empirical availability is `Unverified`:** `ap-mumbai-1` `AD-1` Ampere A1 Flex also frequently experiences `Out of host capacity.` on Free Tier (`Open`).
+  - **Quota & Catalog (`Verified 17 Dec 2026` in `ap-mumbai-1` `AD-1`):** `standard-a1-core-count` (`2` available / `0` used), `standard-a1-memory-count` (`12` GB available / `0` used), `total-storage-gb` (`153` GB available / `47` GB used by `instance-20260729-1637`), `VM.Standard.A1.Flex` (`3.0 GHz Ampere® Altra™`), and `Canonical-Ubuntu-22.04-aarch64-2026.11.05-0` are all present.
+  - **Physical Host Capacity (`Unverified`):** Quota availability does **not** prove physical host capacity in `ap-mumbai-1` `AD-1` until provisioning is separately authorized.
   - Idle reclaim policy requires active health/workload telemetry or accepting reclaim risk (`OP-R04`).
 - **Migration Effort:** Low–Moderate (provision fresh Ubuntu 22.04 ARM64 VM in `nextrade-vcn` or dedicated subnet, harden via Phase 3F.4.2B runbook, verify ARM64 wheels). **Do not terminate `E2.1.Micro` first.**
 - **Scalability:** High headroom (`12 GB RAM` vs `1 GB` — easily supports future Finance Intelligence Workforce).
@@ -117,3 +119,48 @@
 
 ## 4. Recommended Verification Method for Ampere A1 (`Open` — Requires Separate Authorization)
 - **Do NOT provision Ampere A1 yet.** If authorized later, run a single read-only capacity/shape/quota check in OCI Cloud Shell (`oci compute shape list` + `oci limits value list` for `standard-a1-core-count` and `standard-a1-memory-in-gbs` in `ap-mumbai-1`), and test `pip install --dry-run` / `manylinux_aarch64` wheel availability before any provisioning.
+
+---
+
+## 5. Read-Only Assessment: Exclusive Reuse of `nextrade-vcn` for AgentCloud
+
+*(Empirically verified via read-only OCI Cloud Shell checks on 17 December 2026; NexTrade no longer uses OCI.)*
+
+### 5.1 What Was Verified & Can Be Reused (`₹0`)
+| OCI Resource | Empirically Verified State (`ap-mumbai-1`) | Reuse Verdict | Notes |
+|---|---|---|---|
+| **`nextrade-vcn`** | `AVAILABLE`, CIDR `10.0.0.0/16`, DNS label `nextradevcn` | **Yes (`₹0`)** | Reusing it avoids creating another VCN. |
+| **`public subnet-nextrade-vcn`** | `AVAILABLE`, CIDR `10.0.0.0/24`, `prohibitPublic: false`; **1 attached IP** (`10.0.0.97` → `instance-20260729-1637`) | **Yes (`₹0`)** | Verified via `private-ip list` in `jayamurli1954 (root)` *(other compartments / non-IP resources not enumerated)* |
+| **`private subnet-nextrade-vcn`** | `AVAILABLE`, CIDR `10.0.1.0/24`, `prohibitPublic: true`; **0 attached IPs** | **Yes (`₹0`)** | Empty per `private-ip list` in `jayamurli1954 (root)` |
+| **`Internet gateway-nextrade-vcn`** | `AVAILABLE`, `enabled: true` | **Yes (`₹0`)** | Confirmed enabled in `ap-mumbai-1` |
+| **`default route table for nextrade-vcn`** | Routes `0.0.0.0/0` (`CIDR_BLOCK`) | **Conditional Yes** | `network-entity-id` target was not printed in the `route-table list` query; confirm `0.0.0.0/0` targets `Internet gateway-nextrade-vcn` (read-only) before launch |
+| **`Default Security List for nextrade-vcn`** | Egress `0.0.0.0/0` (`all`); Ingress `TCP 22` from `0.0.0.0/0` (`OCI-F01`), `ICMP` only (no `80`/`443`) | **Yes, after hardening** | Safe to narrow `TCP 22` to Founder IP `/32` in Phase 3F.4.2B because zero other resources depend on it. |
+| **Network Security Groups (NSGs)** | **None (`0`)** | **Optional** | Can add a dedicated NSG or harden the default Security List directly. |
+
+### 5.2 Eligibility of Proposed `2 OCPU / 12 GB` ARM64 (`VM.Standard.A1.Flex`) Inside `nextrade-vcn`
+- **Quota & Storage Eligibility (`Verified`):** `standard-a1-core-count` (`2` available, `0` used), `standard-a1-memory-count` (`12` GB available, `0` used), and `total-storage-gb` (`153` GB available out of `200` GB after `47` GB used by `instance-20260729-1637`) **all support** a `2 OCPU / 12 GB RAM` `VM.Standard.A1.Flex` instance with a `50 GB` boot volume at `₹0` Always Free while preserving `instance-20260729-1637` (`Stopped`).
+- **Scope of Dependency Inspection (`Verified`):**
+  - **Compartment inspected:** `jayamurli1954 (root)` in `ap-mumbai-1` only.
+  - **Resource types inspected:** `compute instance list`, `network vcn list`, `network subnet list`, `network private-ip list` (both subnets), `network internet-gateway list`, `network route-table list`, `network security-list list`, `network nsg list`, `bv boot-volume list`, and `bv volume list`.
+  - **Not separately enumerated:** Other compartments (if any) and non-VNIC/non-compute resources (e.g., DNS zones, load balancers, DB systems) — though Founder confirmed NexTrade is no longer using OCI.
+
+### 5.3 Feasibility of Renaming `nextrade-vcn` → `sanmitra-agentcloud-vcn`
+- **Display Name (`nextrade-vcn` → `sanmitra-agentcloud-vcn`):** **Fully feasible in-place with zero downtime.** Updating the OCI resource `display-name` does **not** recreate the VCN, does **not** change OCIDs, and does **not** interrupt traffic or VNICs.
+- **DNS Label (`*.oraclevcn.com` internal FQDN):** **Immutable after VCN creation.** Even after renaming the display name to `sanmitra-agentcloud-vcn`, internal VCN DNS hostnames will still include the original DNS label (`nextradevcn.oraclevcn.com`). For a single-VM deployment this has zero functional impact.
+- **Action:** **Do not rename now** (read-only authorization only; defer rename until dependency verification and explicit Founder approval).
+
+### 5.4 Read-Only Verification Commands (OCI Cloud Shell — Optional, Zero Changes)
+```bash
+# 1. List all VCNs, subnets, IGWs, route tables, and private IPs in nextrade-vcn (read-only)
+oci network vcn list --compartment-id "$OCI_TENANCY" --region ap-mumbai-1 --query 'data[].{name:"display-name",cidr:"cidr-block",dns:"dns-label",state:"lifecycle-state"}'
+VCN_OCID=$(oci network vcn list --compartment-id "$OCI_TENANCY" --region ap-mumbai-1 --display-name "nextrade-vcn" --query 'data[0].id' --raw-output)
+oci network internet-gateway list --compartment-id "$OCI_TENANCY" --vcn-id "$VCN_OCID" --region ap-mumbai-1 --query 'data[].{name:"display-name",enabled:"is-enabled",state:"lifecycle-state"}'
+oci network route-table list --compartment-id "$OCI_TENANCY" --vcn-id "$VCN_OCID" --region ap-mumbai-1 --query 'data[].{name:"display-name",rules:"route-rules"}'
+oci network subnet list --compartment-id "$OCI_TENANCY" --vcn-id "$VCN_OCID" --region ap-mumbai-1 --query 'data[].{name:"display-name",cidr:"cidr-block",prohibitPublic:"prohibit-public-ip-on-vnic"}'
+
+# 2. Check Always Free Ampere A1 & Block Volume limits/usage in ap-mumbai-1 AD-1 (read-only)
+oci limits value list --compartment-id "$OCI_TENANCY" --service-name compute --scope-type AD --availability-domain "ZTkQ:AP-MUMBAI-1-AD-1" --region ap-mumbai-1 --query 'data[?contains(name, `a1`)].{name:name,limit:"value"}'
+oci limits resource-availability get --compartment-id "$OCI_TENANCY" --service-name compute --limit-name standard-a1-core-count --availability-domain "ZTkQ:AP-MUMBAI-1-AD-1" --region ap-mumbai-1
+oci limits resource-availability get --compartment-id "$OCI_TENANCY" --service-name compute --limit-name standard-a1-memory-in-gbs --availability-domain "ZTkQ:AP-MUMBAI-1-AD-1" --region ap-mumbai-1
+```
+
