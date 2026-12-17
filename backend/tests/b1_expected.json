@@ -1,0 +1,14 @@
+{
+  "service": {"ar":"90.01","ap":"0.00","overdue":"60.01","unknown":"30.00","customer_top_pct":"66.67"},
+  "manufacturing": {"ar":"0.00","ap":"80.00","supplier_top_pct":"87.50","obligations":["20.00","40.00","70.00"]},
+  "aging": {"ar":"8.00","ap":"0.00","buckets":["2.00","2.00","2.00","1.00"],"overdue":"7.00"},
+  "zero": {"ar":"0.00","ap":"0.00"},
+  "maximum": {"ar":"9999999999999999.99","ap":"0.00"},
+  "mismatch":"CONTROL_TOTAL_MISMATCH",
+  "duplicate":"DUPLICATE_ROW",
+  "credit note":"UNSUPPORTED_TRANSACTION_TYPE",
+  "advance":"UNSUPPORTED_TRANSACTION_TYPE",
+  "overpayment":"UNSUPPORTED_TRANSACTION_TYPE",
+  "currency":"UNSUPPORTED_CURRENCY",
+  "invalid":"INVALID_FILE_SIGNATURE"
+}
