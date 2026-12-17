@@ -29,6 +29,13 @@ APP_URL = os.environ.get("POSTGRES_TEST_APP_URL")
 MIGRATOR_URL = os.environ.get("POSTGRES_TEST_MIGRATOR_URL")
 AUTH_SYNC_URL = os.environ.get("POSTGRES_TEST_AUTH_SYNC_URL")
 
+# CI-03: Fail if running in CI with missing database configuration
+if os.getenv("CI") == "true" and not (APP_URL and MIGRATOR_URL and AUTH_SYNC_URL):
+    raise RuntimeError(
+        "CI=true requires POSTGRES_TEST_APP_URL, POSTGRES_TEST_MIGRATOR_URL, and "
+        "POSTGRES_TEST_AUTH_SYNC_URL; PostgreSQL tests must not be skipped in CI."
+    )
+
 requires_pg = pytest.mark.skipif(
     not (APP_URL and MIGRATOR_URL and AUTH_SYNC_URL),
     reason="PostgreSQL test URLs not configured.",

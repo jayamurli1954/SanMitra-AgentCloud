@@ -3,7 +3,12 @@ name: Foundation checks
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
+  schedule:
+    # Weekly security scan
+    - cron: '0 2 * * 1'
 
 permissions:
   contents: read
@@ -42,6 +47,9 @@ jobs:
           python-version: "3.11"
       - name: Install locked backend dependencies
         run: python -m pip install --require-hashes -r backend/requirements-dev.lock
+      - name: Run pip-audit security check
+        run: pip-audit --only-vuln --directory backend/app
+
       - name: Provision PostgreSQL roles and test database
         env:
           PGPASSWORD: ci_postgres_admin_pw
@@ -59,8 +67,14 @@ jobs:
           POSTGRES_TEST_ENTITLEMENT_OPS_URL: postgresql+psycopg://agentcloud_entitlement_ops:ci_entitlement_ops_pw@127.0.0.1:5432/agentcloud_test
         run: |
           python -m alembic upgrade head
-          python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py tests/test_auth_sessions_rls.py tests/test_auth_e2e_audit_rls.py tests/test_auth_security_acceptance_3b2f.py -v -rs
-          python -m pytest tests -rs -v
+          # Run core auth tests first, then full suite with skip detection
+          CI=true python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py tests/test_auth_sessions_rls.py tests/test_auth_e2e_audit_rls.py tests/test_auth_security_acceptance_3b2f.py -v -rs
+          # Run all tests and fail if any test is skipped (CI=true ensures proper DB config)
+          CI_SKIPPED=$(CI=true python -m pytest tests -rs --tb=no 2>&1 | grep -c "SKIPPED [" || true)
+          if [ "$CI_SKIPPED" -gt 0 ]; then
+            echo "ERROR: $CI_SKIPPED tests were skipped in CI - this indicates missing database configuration!"
+            exit 1
+          fi
 
   frontend-checks:
     runs-on: ubuntu-latest

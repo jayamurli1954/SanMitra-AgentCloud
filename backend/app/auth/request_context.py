@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from dataclasses import dataclass
+from threading import Lock
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import text
@@ -19,6 +20,10 @@ from app.auth.sessions import (
 )
 from app.auth.sync import auth_error_to_http_exception
 from app.db.context import set_transaction_tenant_context
+
+# FI-P01-R02: Per-engine compatibility cache to avoid ~8 catalog queries per request.
+_COMPAT_CACHE: dict[Engine, bool] = {}
+_COMPAT_CACHE_LOCK = Lock()
 
 
 @dataclass(frozen=True)
@@ -119,13 +124,26 @@ def require_auth_db_compatible(
     app_engine: Engine = Depends(get_app_engine),
 ) -> Engine:
     """Fail-closed per-router compatibility gate blocking auth routes on incompatible DBs (EI-R06)."""
-    try:
-        verify_auth_database_compatibility(app_engine)
-    except AuthConfigurationError as exc:
+    # FI-P01-R02: Check cache first to avoid redundant catalog queries.
+    with _COMPAT_CACHE_LOCK:
+        is_compatible = _COMPAT_CACHE.get(app_engine)
+    if is_compatible is None:
+        try:
+            verify_auth_database_compatibility(app_engine)
+            with _COMPAT_CACHE_LOCK:
+                _COMPAT_CACHE[app_engine] = True
+        except AuthConfigurationError as exc:
+            with _COMPAT_CACHE_LOCK:
+                _COMPAT_CACHE[app_engine] = False
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service unavailable.",
+            ) from exc
+    elif not is_compatible:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication service unavailable.",
-        ) from exc
+        )
     return app_engine
 
 
