@@ -12,8 +12,10 @@ import type {
   CfoSyncResult,
   CfoWarningListResponse,
   CfoWarningSignal,
+  CvpAnalysisResponse,
   FinancialUploadListResponse,
   FinancialUploadSummary,
+  MakeOrBuyResponse,
   OnboardingStatus,
   PerformanceKpiResponse,
   SessionInfo,
@@ -379,4 +381,45 @@ export async function calculatePerformanceKpis(
     body: JSON.stringify({ currency: "INR", ...inputs }),
   });
   return res.data as PerformanceKpiResponse;
+}
+
+export async function calculateCvp(
+  token: string,
+  workspaceId: string,
+  inputs: {
+    selling_price_per_unit: string;
+    variable_cost_per_unit: string;
+    fixed_costs: string;
+    units_sold?: string;
+  },
+): Promise<CvpAnalysisResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/cost/cvp`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as CvpAnalysisResponse;
+}
+
+export async function calculateMakeOrBuy(
+  token: string,
+  workspaceId: string,
+  inputs: {
+    volume_units: string;
+    make_fixed_cost: string;
+    make_variable_cost_per_unit: string;
+    buy_unit_price: string;
+    make_opportunity_cost?: string;
+    buy_fixed_setup_cost?: string;
+    avoidable_fixed_cost?: string;
+  },
+): Promise<MakeOrBuyResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/strategy/make-or-buy`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as MakeOrBuyResponse;
 }

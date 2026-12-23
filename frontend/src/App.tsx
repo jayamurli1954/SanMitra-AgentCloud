@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActionsView } from "./components/ActionsView";
 import { BriefView } from "./components/BriefView";
+import { CostStrategyView } from "./components/CostStrategyView";
 import { PlanningKpiView } from "./components/PlanningKpiView";
 import { TreasuryWcView } from "./components/TreasuryWcView";
 import {
@@ -64,6 +65,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "liquidity", label: "Cash & Liquidity" },
   { id: "treasury", label: "Treasury & WC" },
   { id: "planning", label: "Planning & KPIs" },
+  { id: "cost-strategy", label: "Cost & Strategy" },
   { id: "risks", label: "Risk Indicators" },
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
@@ -794,6 +796,9 @@ export default function App() {
           )}
           {route === "planning" && (
             <PlanningKpiView token={state.token} workspaceId={activeWs.workspace_id} />
+          )}
+          {route === "cost-strategy" && (
+            <CostStrategyView token={state.token} workspaceId={activeWs.workspace_id} />
           )}
           {route === "risks" && state.intelligence && <RisksView intel={state.intelligence} />}
           {route === "actions" && (
