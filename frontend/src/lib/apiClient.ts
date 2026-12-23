@@ -6,12 +6,14 @@
 import type {
   BudgetVarianceResponse,
   BusinessBriefResponse,
+  CapexAppraisalResponse,
   CfoActionListResponse,
   CfoIntelligence,
   CfoManagementAction,
   CfoSyncResult,
   CfoWarningListResponse,
   CfoWarningSignal,
+  CorpFinSummaryResponse,
   CvpAnalysisResponse,
   FinancialUploadListResponse,
   FinancialUploadSummary,
@@ -422,4 +424,37 @@ export async function calculateMakeOrBuy(
     body: JSON.stringify({ currency: "INR", ...inputs }),
   });
   return res.data as MakeOrBuyResponse;
+}
+
+export async function calculateCapexAppraisal(
+  token: string,
+  workspaceId: string,
+  inputs: {
+    initial_outlay: string;
+    discount_rate_pct: string;
+    cash_flows: string[];
+    terminal_net_cash?: string;
+  },
+): Promise<CapexAppraisalResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/capex/appraisal`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as CapexAppraisalResponse;
+}
+
+export async function calculateCorpFinSummary(
+  token: string,
+  workspaceId: string,
+  inputs: Record<string, string | undefined>,
+): Promise<CorpFinSummaryResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/corporate-finance/summary`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as CorpFinSummaryResponse;
 }

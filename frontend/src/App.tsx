@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActionsView } from "./components/ActionsView";
 import { BriefView } from "./components/BriefView";
+import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
 import { PlanningKpiView } from "./components/PlanningKpiView";
 import { TreasuryWcView } from "./components/TreasuryWcView";
@@ -66,6 +67,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "treasury", label: "Treasury & WC" },
   { id: "planning", label: "Planning & KPIs" },
   { id: "cost-strategy", label: "Cost & Strategy" },
+  { id: "capex-finance", label: "CapEx & Finance" },
   { id: "risks", label: "Risk Indicators" },
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
@@ -799,6 +801,9 @@ export default function App() {
           )}
           {route === "cost-strategy" && (
             <CostStrategyView token={state.token} workspaceId={activeWs.workspace_id} />
+          )}
+          {route === "capex-finance" && (
+            <CapexCorpFinView token={state.token} workspaceId={activeWs.workspace_id} />
           )}
           {route === "risks" && state.intelligence && <RisksView intel={state.intelligence} />}
           {route === "actions" && (

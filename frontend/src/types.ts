@@ -12,6 +12,7 @@ export type RouteId =
   | "treasury"
   | "planning"
   | "cost-strategy"
+  | "capex-finance"
   | "risks"
   | "actions"
   | "brief"
@@ -628,6 +629,62 @@ export interface MakeOrBuyResponse {
     net_savings_if_buying: string;
     indifference_volume_units: string | null;
     indifference_reason: string | null;
+  };
+  disclosure: string;
+}
+
+/** CFO-09 CapEx Appraisal. */
+export interface CapexAppraisalResponse {
+  engine_version: string;
+  currency: string;
+  inputs: {
+    initial_outlay: string;
+    discount_rate_pct: string;
+    terminal_net_cash: string;
+    periods: number;
+  };
+  metrics: {
+    npv: string;
+    pv_of_future_flows: string;
+    profitability_index: string | null;
+    simple_payback_periods: string | null;
+    discounted_payback_periods: string | null;
+    irr_pct: string | null;
+    irr_reason: string | null;
+    is_npv_positive: boolean;
+  };
+  schedule: Array<{
+    period: number;
+    cash_flow: string;
+    discounted_cash_flow: string;
+    cumulative_undiscounted: string;
+    cumulative_discounted: string;
+  }>;
+  disclosure: string;
+}
+
+/** CFO-10 Corporate Finance Summary. */
+export interface CorpFinSummaryResponse {
+  engine_version: string;
+  currency: string;
+  debt_service: {
+    cash_available_for_debt_service: string | null;
+    principal_due: string | null;
+    interest_due: string | null;
+    total_debt_service: string | null;
+    dscr: string | null;
+    reason: string | null;
+  };
+  wacc: {
+    wacc_pct: string | null;
+    missing_inputs: string[];
+    reason: string | null;
+  };
+  facility_headroom: {
+    committed_facility_limit: string | null;
+    drawn_amount: string | null;
+    undrawn_headroom: string | null;
+    overdrawn_by: string | null;
   };
   disclosure: string;
 }
