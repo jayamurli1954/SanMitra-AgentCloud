@@ -10,6 +10,7 @@ export type RouteId =
   | "payables"
   | "liquidity"
   | "treasury"
+  | "planning"
   | "risks"
   | "actions"
   | "brief"
@@ -504,4 +505,69 @@ export interface TreasuryWorkingCapitalResponse {
     ccc_missing_components: string[];
     disclosure: string;
   };
+}
+
+/** CFO-03 Budget vs Actual & Rolling Forecast. */
+export interface VarianceBlock {
+  raw_variance: string;
+  favourable_variance: string;
+  variance_pct: string | null;
+  variance_pct_reason: string | null;
+  status: "favourable" | "adverse" | "on_target";
+}
+
+export interface BudgetLineResult {
+  category: string;
+  period_label: string;
+  direction: "higher_is_better" | "lower_is_better";
+  budget_amount: string;
+  actual_amount: string;
+  remaining_forecast_amount: string | null;
+  projected_full_period: string | null;
+  actual_vs_budget: VarianceBlock;
+  projected_vs_budget: VarianceBlock | null;
+}
+
+export interface BudgetVarianceResponse {
+  engine_version: string;
+  currency: string;
+  lines: BudgetLineResult[];
+  summary: {
+    revenue_budget: string;
+    revenue_actual: string;
+    revenue_projected: string | null;
+    expense_budget: string;
+    expense_actual: string;
+    expense_projected: string | null;
+    net_surplus_budget: string;
+    net_surplus_actual: string;
+    net_surplus_projected: string | null;
+    net_variance_vs_budget: VarianceBlock;
+  };
+  disclosure: string;
+}
+
+/** CFO-06 Financial Performance KPIs. */
+export interface KpiMetric {
+  value: string | null;
+  unit: string;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface PerformanceKpiResponse {
+  engine_version: string;
+  currency: string;
+  kpis: {
+    gross_profit_amount: string | null;
+    gross_margin_pct: KpiMetric;
+    ebitda_margin_pct: KpiMetric;
+    net_margin_pct: KpiMetric;
+    operating_expense_ratio_pct: KpiMetric;
+    current_ratio: KpiMetric;
+    quick_ratio: KpiMetric;
+    debt_to_equity: KpiMetric;
+    interest_coverage: KpiMetric;
+  };
+  disclosure: string;
 }
