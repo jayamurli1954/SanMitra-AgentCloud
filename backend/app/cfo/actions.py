@@ -357,21 +357,14 @@ def list_warnings(
     severity_filter: str | None = None,
 ) -> dict[str, Any]:
     set_transaction_tenant_context(session, user_id=user_id, workspace_id=workspace_id)
-    clauses = ["workspace_id = :wid"]
-    params: dict[str, Any] = {"wid": workspace_id}
-    if status_filter:
-        clauses.append("status = :status")
-        params["status"] = status_filter
-    if severity_filter:
-        clauses.append("severity = :severity")
-        params["severity"] = severity_filter
-    where_sql = " AND ".join(clauses)
     rows = session.execute(
         text(
-            f"""
+            """
             SELECT *
               FROM public.cfo_warning_signals
-             WHERE {where_sql}
+             WHERE workspace_id = :wid
+               AND (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
+               AND (CAST(:severity AS text) IS NULL OR severity = CAST(:severity AS text))
              ORDER BY
                CASE severity
                  WHEN 'critical' THEN 0
@@ -383,7 +376,11 @@ def list_warnings(
                created_at DESC
             """
         ),
-        params,
+        {
+            "wid": workspace_id,
+            "status": status_filter or None,
+            "severity": severity_filter or None,
+        },
     ).mappings().all()
     return {
         "warnings": [_serialize_warning(r) for r in rows],
