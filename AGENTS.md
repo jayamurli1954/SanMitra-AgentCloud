@@ -3,8 +3,8 @@
 ## Project boundary
 This repository is the independent AgentCloud product. The reference repositories `D:\sanmitra_unified-Next` and `D:\SSDV` are strictly read-only. Do not alter their worktrees, files, or remote refs. Never access production systems or customer data. Do not include secrets or financial payloads in logs.
 
-## Current authorization — Phase 3A only
-The founder has authorized Phase 3A, Application Foundation and Engineering Architecture, on `phase3a/application-foundation`. Implement only the application skeleton, architecture decisions, safe local configuration, minimal health/connectivity path, migration framework, tests and CI foundations, and scoped documentation. Preserve Phase 2 as isolated synthetic PoC evidence. Do not start Phase 3B authentication/workspaces/entitlements, Phase 3C workbook ingestion, Phase 3D financial intelligence, Phase 3E customer dashboards/reports, or Phase 3F integration/security acceptance without a separate phase authorization.
+## Current Founder authorization — Track B1, 17 December 2026
+Phases 0–3E and the 3F.2/3F.3 implementation packages have merged. The Founder authorizes governance reconciliation and Track B1 synthetic financial validation on `phase3f/trackb-local-acceptance`. Use only approved dependencies and the designated local test database. Keep expected financial results independent of production calculations. Preserve historical Phase 2 evidence.
 
 No deployment, paid service provisioning, external AI, production access, real customer data, or changes to either reference repository are authorized. Do not install dependencies without first reporting each package, purpose, security implications, and installation requirements and receiving approval. Creating manifests is allowed; installing them is not.
 
@@ -14,4 +14,4 @@ Clearly label decisions as approved, proposed, inferred, or open. Do not claim c
 Carry these mandatory Phase 2 corrections into subsequent gates: missing due dates must be `Due Date Unknown`, excluded from confirmed overdue totals and aging buckets, and separately counted/valued; optional control totals must be reported as unavailable/not independently reconciled rather than treated as matched; mismatches block report generation; credit notes, advances, and overpayments must not be silently discarded or netted; workbook ingestion needs signature/type and ZIP/XML resource limits, formula/external-link policy, safe errors and cleanup; no customer or tenant isolation claim without boundary tests. Preserve historical PoC outputs as historical evidence.
 
 ## Workflow
-Work only in the AgentCloud repository and authorized branch. Keep the diff limited to Phase 3A. Do not commit, merge, or deploy unless separately instructed. Open a PR against `main` and leave it unmerged. Report actual test outcomes and any environment limits. The local Codex session does not establish Codex Cloud access.
+Keep governance and B1 in separate logical commits and submit a draft PR against main for independent review. Keep infrastructure PR #33 isolated. Obtain separate Founder authorization for production logic changes, subsequent workstreams, merge and production activities. SF-P04, FI-P03 and C-06 require independent Founder/accountant sign-off. A local session does not establish Codex Cloud access.

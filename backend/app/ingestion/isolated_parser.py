@@ -112,10 +112,16 @@ def parse_workbook_isolated(
                 break
             except queue.Empty:
                 if not proc.is_alive():
-                    raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        detail="Workbook parser terminated unexpectedly without producing a result.",
-                    ) from None
+                    # FI-P01-R01: Race condition fix - process died but may have one last result in queue.
+                    # Try non-blocking get to drain any final result before concluding failure.
+                    try:
+                        kind, payload = res_queue.get_nowait()
+                        break
+                    except queue.Empty:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail="Workbook parser terminated unexpectedly without producing a result.",
+                        ) from None
 
         proc.join(timeout=1.0)
         if kind != "ok":

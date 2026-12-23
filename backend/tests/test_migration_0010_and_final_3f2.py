@@ -32,6 +32,13 @@ MIGRATOR_URL = os.environ.get("POSTGRES_TEST_MIGRATOR_URL")
 AUTH_SYNC_URL = os.environ.get("POSTGRES_TEST_AUTH_SYNC_URL")
 OPS_URL = os.environ.get("POSTGRES_TEST_ENTITLEMENT_OPS_URL")
 
+# CI-03: Fail if running in CI with missing database configuration
+if os.getenv("CI") == "true" and not (APP_URL and MIGRATOR_URL and AUTH_SYNC_URL):
+    raise RuntimeError(
+        "CI=true requires POSTGRES_TEST_APP_URL, POSTGRES_TEST_MIGRATOR_URL, and "
+        "POSTGRES_TEST_AUTH_SYNC_URL; PostgreSQL tests must not be skipped in CI."
+    )
+
 requires_pg = pytest.mark.skipif(
     not (APP_URL and MIGRATOR_URL and AUTH_SYNC_URL),
     reason="PostgreSQL test URLs not configured.",
@@ -77,6 +84,8 @@ def test_0010_roundtrip_and_exact_catalogue_equality(monkeypatch: pytest.MonkeyP
     mig = create_engine(MIGRATOR_URL, future=True)
     cfg = _cfg()
     try:
+        # Ensure baseline is captured at exact 20261214_0010 even when head has later migrations.
+        command.downgrade(cfg, "20261214_0010")
         cat_0010_a = _capture_full_security_catalogue(mig)
         public_exec = [
             r for r in cat_0010_a["fn_acls"]

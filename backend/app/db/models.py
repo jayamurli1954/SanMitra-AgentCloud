@@ -1,13 +1,16 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 import uuid
 
 from sqlalchemy import (
     Boolean,
     CHAR,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     SmallInteger,
     Text,
     UniqueConstraint,
@@ -297,5 +300,140 @@ class AuditEvent(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CfoWarningSignal(Base):
+    __tablename__ = "cfo_warning_signals"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "episode_key", name="uq_cfo_warning_signals_ws_episode"),
+        Index("ix_cfo_warning_signals_ws_status_sev", "workspace_id", "status", "severity"),
+        Index("ix_cfo_warning_signals_ws_upload", "workspace_id", "source_upload_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("financial_uploads.id", ondelete="RESTRICT"), nullable=False
+    )
+    episode_key: Mapped[str] = mapped_column(Text, nullable=False)
+    signal_code: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(Text, nullable=False)
+    readiness_state: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'verified'"))
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'detected'"))
+    observed_value: Mapped[str] = mapped_column(Text, nullable=False)
+    threshold_rule: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_policy_version: Mapped[str] = mapped_column(Text, nullable=False)
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False)
+    evaluation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    lineage_json: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CfoManagementAction(Base):
+    __tablename__ = "cfo_management_actions"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "action_key", name="uq_cfo_management_actions_ws_key"),
+        Index("ix_cfo_management_actions_ws_task", "workspace_id", "task_state", "priority"),
+        Index("ix_cfo_management_actions_ws_upload", "workspace_id", "source_upload_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_upload_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("financial_uploads.id", ondelete="RESTRICT"), nullable=False
+    )
+    warning_signal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cfo_warning_signals.id", ondelete="RESTRICT"), nullable=True
+    )
+    action_key: Mapped[str] = mapped_column(Text, nullable=False)
+    action_code: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    priority: Mapped[str] = mapped_column(Text, nullable=False)
+    recommendation_state: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'awaiting_decision'")
+    )
+    task_state: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'awaiting_acceptance'")
+    )
+    outcome_state: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'immature'"))
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    independent_reviewer_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    original_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    current_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    work_completed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    completion_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    evidence_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    evidence_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_impact_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    verified_outcome_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'INR'"))
+    lineage_json: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class CfoActionHistory(Base):
+    __tablename__ = "cfo_action_history"
+    __table_args__ = (
+        Index("ix_cfo_action_history_ws_action", "workspace_id", "action_id", "recorded_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    action_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cfo_management_actions.id", ondelete="RESTRICT"), nullable=False
+    )
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    transition_type: Mapped[str] = mapped_column(Text, nullable=False)
+    old_value_json: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    new_value_json: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    effective_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
