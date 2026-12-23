@@ -9,6 +9,7 @@ export type RouteId =
   | "receivables"
   | "payables"
   | "liquidity"
+  | "treasury"
   | "risks"
   | "actions"
   | "brief"
@@ -423,4 +424,84 @@ export interface CfoSyncResult {
   warnings_total_in_snapshot: number;
   actions_created: number;
   actions_total_in_snapshot: number;
+}
+
+/** CFO-04 & CFO-05 deterministic Treasury & Working Capital payload. */
+export interface TreasuryWeekRow {
+  week_number: number;
+  start_date: string;
+  end_date: string;
+  opening_cash: string;
+  scheduled_receivables: string;
+  scheduled_receivables_count: number;
+  confirmed_payables: string;
+  confirmed_payables_count: number;
+  net_cash_flow: string;
+  closing_cash: string;
+  buffer_gap: string;
+  is_negative: boolean;
+  breaches_buffer: boolean;
+}
+
+export interface WorkingCapitalDaysMetric {
+  days: string | null;
+  numerator: string | null;
+  denominator: string | null;
+  period_days: number;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface TreasuryOutlookSide {
+  total: string;
+  confirmed_overdue: { total: string; count: number };
+  due_today: { total: string; count: number };
+  due_date_unknown: { total: string; count: number };
+  non_overlapping_future_bands: Record<string, { total: string; count: number }>;
+  cumulative_future_windows: { "30d": string; "60d": string; "90d": string };
+}
+
+export interface TreasuryWorkingCapitalResponse {
+  lineage: {
+    workspace_id: string;
+    upload_id: string;
+    upload_version: number;
+    content_sha256: string;
+    company_id: string;
+    company_name: string;
+    as_of_date: string;
+    evaluation_date: string;
+    currency: string;
+    engine_version: string;
+  };
+  treasury_cfo04: {
+    opening_reported_cash: string;
+    minimum_cash_buffer: string;
+    minimum_projected_cash: string;
+    minimum_projected_cash_week: number | null;
+    peak_buffer_gap: string;
+    earliest_negative_week: number | null;
+    earliest_buffer_breach_week: number | null;
+    outlook_30_60_90: {
+      receivables: TreasuryOutlookSide;
+      payables: TreasuryOutlookSide;
+    };
+    rolling_13_week_ladder: TreasuryWeekRow[];
+    disclosure: string;
+  };
+  working_capital_cfo05: {
+    period_days: number;
+    receivables_total: string;
+    payables_total: string;
+    inventory_value: string | null;
+    net_trade_working_capital: string;
+    inventory_included_in_ntwc: boolean;
+    dso: WorkingCapitalDaysMetric;
+    dpo: WorkingCapitalDaysMetric;
+    dio: WorkingCapitalDaysMetric;
+    operating_cycle_days: string | null;
+    cash_conversion_cycle_days: string | null;
+    ccc_missing_components: string[];
+    disclosure: string;
+  };
 }

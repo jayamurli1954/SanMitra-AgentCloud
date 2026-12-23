@@ -17,6 +17,7 @@ from app.cfo.engine import (
     UploadSnapshotInput,
     compute_cfo_intelligence,
 )
+from app.cfo.treasury_wc import compute_treasury_and_working_capital
 from app.db.context import set_transaction_tenant_context
 from app.entitlements.service import REPORT_VIEW_ALLOWED_ROLES, check_workspace_agent_access
 
@@ -252,3 +253,40 @@ def get_cfo_business_brief(
     brief = render_business_brief(intel)
     _revalidate_delivery_authz(session, user_id=user_id, session_ref=validated_ref, workspace_id=workspace_id)
     return brief
+
+
+def get_treasury_working_capital(
+    session: Session,
+    *,
+    user_id: UUID,
+    workspace_id: UUID,
+    upload_id: UUID,
+    session_ref: tuple[str, str, str],
+    evaluation_date: date | None = None,
+    minimum_cash_buffer: Decimal = Decimal("0.00"),
+    period_days: int = 365,
+    annual_credit_sales: Decimal | None = None,
+    annual_credit_purchases: Decimal | None = None,
+    annual_cogs: Decimal | None = None,
+    inventory_value: Decimal | None = None,
+) -> dict[str, Any]:
+    validated_ref = _require_valid_session_ref(session_ref)
+    upload_in, items_in = _load_consistent_snapshot(
+        session, user_id=user_id, workspace_id=workspace_id, upload_id=upload_id
+    )
+    try:
+        result = compute_treasury_and_working_capital(
+            upload_in,
+            items_in,
+            evaluation_date=evaluation_date,
+            minimum_cash_buffer=minimum_cash_buffer,
+            period_days=period_days,
+            annual_credit_sales=annual_credit_sales,
+            annual_credit_purchases=annual_credit_purchases,
+            annual_cogs=annual_cogs,
+            inventory_value=inventory_value,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    _revalidate_delivery_authz(session, user_id=user_id, session_ref=validated_ref, workspace_id=workspace_id)
+    return result

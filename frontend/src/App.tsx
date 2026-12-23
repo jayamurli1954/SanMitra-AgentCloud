@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActionsView } from "./components/ActionsView";
 import { BriefView } from "./components/BriefView";
+import { TreasuryWcView } from "./components/TreasuryWcView";
 import {
   ExecutiveDashboard,
   LiquidityView,
@@ -60,6 +61,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "receivables", label: "Receivables" },
   { id: "payables", label: "Payables" },
   { id: "liquidity", label: "Cash & Liquidity" },
+  { id: "treasury", label: "Treasury & WC" },
   { id: "risks", label: "Risk Indicators" },
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
@@ -781,6 +783,13 @@ export default function App() {
             <SideIntelligenceView side={state.intelligence.payables} heading="Payables Intelligence" entityLabel="Supplier" />
           )}
           {route === "liquidity" && state.intelligence && <LiquidityView intel={state.intelligence} />}
+          {route === "treasury" && state.activeUploadId && (
+            <TreasuryWcView
+              token={state.token}
+              workspaceId={activeWs.workspace_id}
+              uploadId={state.activeUploadId}
+            />
+          )}
           {route === "risks" && state.intelligence && <RisksView intel={state.intelligence} />}
           {route === "actions" && (
             <ActionsView
