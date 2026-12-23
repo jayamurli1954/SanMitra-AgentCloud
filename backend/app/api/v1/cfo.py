@@ -16,7 +16,7 @@ from app.auth.request_context import (
     get_active_session_context,
     get_authenticated_db_session,
 )
-from app.cfo import service
+from app.cfo import board_pack, service
 from app.entitlements.service import REPORT_VIEW_ALLOWED_ROLES, require_entitled_agent
 
 router = APIRouter(
@@ -128,6 +128,31 @@ async def get_upload_treasury_working_capital(
             annual_credit_purchases=purchases,
             annual_cogs=cogs,
             inventory_value=inv,
+        )
+    )
+    return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
+
+
+@router.get("/uploads/{upload_id}/board-pack")
+async def get_upload_board_pack(
+    workspace_id: UUID,
+    upload_id: UUID,
+    evaluation_date: date | None = Query(default=None),
+    minimum_cash_buffer: str | None = Query(default=None),
+    ctx: AuthenticatedContext = Depends(get_active_session_context),
+    _entitled=Depends(require_entitled_agent("cfo_agent", allowed_roles=REPORT_VIEW_ALLOWED_ROLES)),
+    db: Session = Depends(get_authenticated_db_session),
+) -> JSONResponse:
+    buf = _opt_decimal(minimum_cash_buffer, "minimum_cash_buffer") or Decimal("0.00")
+    payload = await anyio.to_thread.run_sync(
+        lambda: board_pack.build_board_pack(
+            db,
+            user_id=ctx.session.user_id,
+            workspace_id=workspace_id,
+            upload_id=upload_id,
+            session_ref=(ctx.session.provider, ctx.session.subject, ctx.session.provider_session_id),
+            evaluation_date=evaluation_date,
+            minimum_cash_buffer=buf,
         )
     )
     return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
