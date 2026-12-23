@@ -16,6 +16,7 @@ export const ALLOWED_ROUTES: readonly RouteId[] = [
   "planning",
   "cost-strategy",
   "capex-finance",
+  "risk-growth",
   "risks",
   "actions",
   "brief",

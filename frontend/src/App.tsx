@@ -13,6 +13,7 @@ import { BriefView } from "./components/BriefView";
 import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
 import { PlanningKpiView } from "./components/PlanningKpiView";
+import { RiskGrowthView } from "./components/RiskGrowthView";
 import { TreasuryWcView } from "./components/TreasuryWcView";
 import {
   ExecutiveDashboard,
@@ -68,6 +69,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "planning", label: "Planning & KPIs" },
   { id: "cost-strategy", label: "Cost & Strategy" },
   { id: "capex-finance", label: "CapEx & Finance" },
+  { id: "risk-growth", label: "Risk & Growth" },
   { id: "risks", label: "Risk Indicators" },
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
@@ -804,6 +806,9 @@ export default function App() {
           )}
           {route === "capex-finance" && (
             <CapexCorpFinView token={state.token} workspaceId={activeWs.workspace_id} />
+          )}
+          {route === "risk-growth" && (
+            <RiskGrowthView token={state.token} workspaceId={activeWs.workspace_id} />
           )}
           {route === "risks" && state.intelligence && <RisksView intel={state.intelligence} />}
           {route === "actions" && (
