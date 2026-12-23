@@ -5,7 +5,12 @@
 
 import type {
   BusinessBriefResponse,
+  CfoActionListResponse,
   CfoIntelligence,
+  CfoManagementAction,
+  CfoSyncResult,
+  CfoWarningListResponse,
+  CfoWarningSignal,
   FinancialUploadListResponse,
   FinancialUploadSummary,
   OnboardingStatus,
@@ -234,4 +239,79 @@ export async function fetchWorkspaceAgents(
 ): Promise<WorkspaceAgentListResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/agents`, { token, signal });
   return parseWorkspaceAgentListResponse(res.data);
+}
+
+export async function syncWarningsAndActions(
+  token: string,
+  workspaceId: string,
+  uploadId: string,
+): Promise<CfoSyncResult> {
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/sync-warnings-actions`,
+    { method: "POST", token },
+  );
+  return res.data as CfoSyncResult;
+}
+
+export async function fetchWarnings(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<CfoWarningListResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/warnings`, { token, signal });
+  return res.data as CfoWarningListResponse;
+}
+
+export async function acknowledgeWarning(
+  token: string,
+  workspaceId: string,
+  warningId: string,
+): Promise<CfoWarningSignal> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/warnings/${warningId}/acknowledge`, {
+    method: "POST",
+    token,
+  });
+  return res.data as CfoWarningSignal;
+}
+
+export async function fetchActions(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<CfoActionListResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions`, { token, signal });
+  return res.data as CfoActionListResponse;
+}
+
+export async function decideActionRecommendation(
+  token: string,
+  workspaceId: string,
+  actionId: string,
+  recommendationState: CfoManagementAction["recommendation_state"],
+  reason: string,
+): Promise<CfoManagementAction> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions/${actionId}/decision`, {
+    method: "PATCH",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recommendation_state: recommendationState, reason }),
+  });
+  return res.data as CfoManagementAction;
+}
+
+export async function transitionActionTask(
+  token: string,
+  workspaceId: string,
+  actionId: string,
+  taskState: CfoManagementAction["task_state"],
+  reason: string,
+  extra?: { owner_user_id?: string; evidence_reference?: string },
+): Promise<CfoManagementAction> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions/${actionId}/transition`, {
+    method: "PATCH",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ task_state: taskState, reason, ...extra }),
+  });
+  return res.data as CfoManagementAction;
 }

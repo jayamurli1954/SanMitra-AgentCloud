@@ -10,6 +10,7 @@ export type RouteId =
   | "payables"
   | "liquidity"
   | "risks"
+  | "actions"
   | "brief"
   | "settings";
 
@@ -323,4 +324,103 @@ export interface WorkspaceAgentListResponse {
   workspace_id: string;
   my_role: string;
   items: WorkspaceAgentStatus[];
+}
+
+/** CFO-17 persistent early-warning signal. */
+export interface CfoWarningSignal {
+  id: string;
+  workspace_id: string;
+  source_upload_id: string;
+  episode_key: string;
+  signal_code: string;
+  severity: "info" | "low" | "medium" | "high" | "critical";
+  readiness_state: "verified" | "conditional" | "incomplete" | "blocked";
+  status: string;
+  observed_value: string;
+  threshold_rule: string;
+  risk_policy_version: string;
+  as_of_date: string;
+  evaluation_date: string;
+  rationale: string;
+  acknowledged_by_user_id: string | null;
+  acknowledged_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CfoWarningListResponse {
+  warnings: CfoWarningSignal[];
+  total: number;
+}
+
+/** CFO-18 persistent management action. */
+export interface CfoManagementAction {
+  id: string;
+  workspace_id: string;
+  source_upload_id: string;
+  warning_signal_id: string | null;
+  action_key: string;
+  action_code: string;
+  title: string;
+  description: string;
+  priority: "low" | "medium" | "high" | "critical";
+  recommendation_state: "awaiting_decision" | "approved" | "deferred" | "rejected";
+  task_state:
+    | "awaiting_acceptance"
+    | "active"
+    | "blocked"
+    | "completion_claimed"
+    | "returned"
+    | "independently_verified"
+    | "closed"
+    | "cancelled"
+    | "reopened";
+  outcome_state:
+    | "immature"
+    | "unverified"
+    | "verified_favourable"
+    | "verified_adverse"
+    | "unchanged"
+    | "disputed";
+  owner_user_id: string | null;
+  independent_reviewer_user_id: string | null;
+  original_due_date: string | null;
+  current_due_date: string | null;
+  due_date_status: "unknown" | "overdue" | "scheduled";
+  is_overdue: boolean;
+  work_completed_date: string | null;
+  completion_claimed_at: string | null;
+  evidence_accepted_at: string | null;
+  closed_at: string | null;
+  evidence_reference: string | null;
+  outcome_note: string | null;
+  expected_impact_amount: string | null;
+  verified_outcome_amount: string | null;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CfoActionsSummary {
+  total: number;
+  open: number;
+  overdue: number;
+  due_date_unknown_open: number;
+  awaiting_decision: number;
+  independently_verified: number;
+  closed: number;
+}
+
+export interface CfoActionListResponse {
+  actions: CfoManagementAction[];
+  summary: CfoActionsSummary;
+  evaluation_date: string;
+}
+
+export interface CfoSyncResult {
+  upload_id: string;
+  warnings_created: number;
+  warnings_total_in_snapshot: number;
+  actions_created: number;
+  actions_total_in_snapshot: number;
 }

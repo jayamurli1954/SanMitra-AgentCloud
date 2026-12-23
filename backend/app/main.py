@@ -11,6 +11,7 @@ from app.api.health import router as health_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.cfo import router as cfo_router
+from app.api.v1.cfo_actions import router as cfo_actions_router
 from app.api.v1.financial_ingestion import router as financial_ingestion_router
 from app.api.v1.onboarding import router as onboarding_router
 from app.api.v1.workspaces import router as workspaces_router
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
     application.include_router(agents_router, prefix="/api")
     application.include_router(auth_router, prefix="/api")
     application.include_router(cfo_router, prefix="/api")
+    application.include_router(cfo_actions_router, prefix="/api")
     application.include_router(financial_ingestion_router, prefix="/api")
     application.include_router(onboarding_router, prefix="/api")
     application.include_router(workspaces_router, prefix="/api")

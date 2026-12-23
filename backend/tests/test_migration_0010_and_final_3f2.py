@@ -84,6 +84,8 @@ def test_0010_roundtrip_and_exact_catalogue_equality(monkeypatch: pytest.MonkeyP
     mig = create_engine(MIGRATOR_URL, future=True)
     cfg = _cfg()
     try:
+        # Ensure baseline is captured at exact 20261214_0010 even when head has later migrations.
+        command.downgrade(cfg, "20261214_0010")
         cat_0010_a = _capture_full_security_catalogue(mig)
         public_exec = [
             r for r in cat_0010_a["fn_acls"]

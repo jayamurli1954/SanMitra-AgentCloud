@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ActionsView } from "./components/ActionsView";
 import { BriefView } from "./components/BriefView";
 import {
   ExecutiveDashboard,
@@ -60,6 +61,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "payables", label: "Payables" },
   { id: "liquidity", label: "Cash & Liquidity" },
   { id: "risks", label: "Risk Indicators" },
+  { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
   { id: "settings", label: "Workspace & Settings" },
 ];
@@ -780,6 +782,15 @@ export default function App() {
           )}
           {route === "liquidity" && state.intelligence && <LiquidityView intel={state.intelligence} />}
           {route === "risks" && state.intelligence && <RisksView intel={state.intelligence} />}
+          {route === "actions" && (
+            <ActionsView
+              token={state.token}
+              workspaceId={activeWs.workspace_id}
+              activeUploadId={state.activeUploadId}
+              currentUserId={state.session.user.id}
+              canEdit={canUpload}
+            />
+          )}
           {route === "brief" && state.brief && (
             <BriefView
               brief={state.brief}
