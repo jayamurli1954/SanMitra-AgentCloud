@@ -4,6 +4,7 @@
  */
 
 import type {
+  BudgetVarianceResponse,
   BusinessBriefResponse,
   CfoActionListResponse,
   CfoIntelligence,
@@ -14,6 +15,7 @@ import type {
   FinancialUploadListResponse,
   FinancialUploadSummary,
   OnboardingStatus,
+  PerformanceKpiResponse,
   SessionInfo,
   TreasuryWorkingCapitalResponse,
   WorkspaceAgentListResponse,
@@ -343,4 +345,38 @@ export async function fetchTreasuryWorkingCapital(
     { token },
   );
   return res.data as TreasuryWorkingCapitalResponse;
+}
+
+export async function calculateBudgetVariance(
+  token: string,
+  workspaceId: string,
+  lines: Array<{
+    category: string;
+    direction: "higher_is_better" | "lower_is_better";
+    budget_amount: string;
+    actual_amount: string;
+    remaining_forecast_amount?: string;
+  }>,
+): Promise<BudgetVarianceResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/planning/variance`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", lines }),
+  });
+  return res.data as BudgetVarianceResponse;
+}
+
+export async function calculatePerformanceKpis(
+  token: string,
+  workspaceId: string,
+  inputs: Record<string, string | undefined>,
+): Promise<PerformanceKpiResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/performance/kpis`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as PerformanceKpiResponse;
 }
