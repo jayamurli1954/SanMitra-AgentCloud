@@ -15,6 +15,7 @@ import type {
   FinancialUploadSummary,
   OnboardingStatus,
   SessionInfo,
+  TreasuryWorkingCapitalResponse,
   WorkspaceAgentListResponse,
   WorkspaceMemberListResponse,
 } from "../types";
@@ -314,4 +315,32 @@ export async function transitionActionTask(
     body: JSON.stringify({ task_state: taskState, reason, ...extra }),
   });
   return res.data as CfoManagementAction;
+}
+
+export async function fetchTreasuryWorkingCapital(
+  token: string,
+  workspaceId: string,
+  uploadId: string,
+  params?: {
+    minimum_cash_buffer?: string;
+    period_days?: number;
+    annual_credit_sales?: string;
+    annual_credit_purchases?: string;
+    annual_cogs?: string;
+    inventory_value?: string;
+  },
+): Promise<TreasuryWorkingCapitalResponse> {
+  const qs = new URLSearchParams();
+  if (params?.minimum_cash_buffer) qs.set("minimum_cash_buffer", params.minimum_cash_buffer);
+  if (params?.period_days) qs.set("period_days", String(params.period_days));
+  if (params?.annual_credit_sales) qs.set("annual_credit_sales", params.annual_credit_sales);
+  if (params?.annual_credit_purchases) qs.set("annual_credit_purchases", params.annual_credit_purchases);
+  if (params?.annual_cogs) qs.set("annual_cogs", params.annual_cogs);
+  if (params?.inventory_value) qs.set("inventory_value", params.inventory_value);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/treasury-working-capital${suffix}`,
+    { token },
+  );
+  return res.data as TreasuryWorkingCapitalResponse;
 }
