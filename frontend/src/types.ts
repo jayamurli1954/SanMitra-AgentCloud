@@ -13,6 +13,7 @@ export type RouteId =
   | "planning"
   | "cost-strategy"
   | "capex-finance"
+  | "risk-growth"
   | "risks"
   | "actions"
   | "brief"
@@ -685,6 +686,47 @@ export interface CorpFinSummaryResponse {
     drawn_amount: string | null;
     undrawn_headroom: string | null;
     overdrawn_by: string | null;
+  };
+  disclosure: string;
+}
+
+/** CFO-11 Concentration HHI & Expected Loss. */
+export interface ConcentrationHhiResponse {
+  engine_version: string;
+  currency: string;
+  total_eligible_exposure: string;
+  hhi_unit: string | null;
+  hhi_10000: string | null;
+  shares: Array<{ counterparty: string; amount: string; share_pct: string }>;
+  reason: string | null;
+  disclosure?: string;
+}
+
+export interface ExpectedLossResponse {
+  engine_version: string;
+  currency: string;
+  expected_loss: string | null;
+  worst_case_loss?: string;
+  probability_sum: string;
+  available: boolean;
+  reason: string | null;
+  disclosure?: string;
+}
+
+/** CFO-16 Growth Quality & Indicative Enterprise Value. */
+export interface GrowthValueResponse {
+  engine_version: string;
+  currency: string;
+  growth_metrics: {
+    revenue_growth_pct: string | null;
+    ebitda_margin_pct: string | null;
+    growth_plus_margin_pct: string | null;
+    roic_pct: string | null;
+    economic_profit: string | null;
+  };
+  indicative_valuation: {
+    indicative_enterprise_value: string | null;
+    indicative_equity_value: string | null;
   };
   disclosure: string;
 }

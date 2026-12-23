@@ -13,10 +13,13 @@ import type {
   CfoSyncResult,
   CfoWarningListResponse,
   CfoWarningSignal,
+  ConcentrationHhiResponse,
   CorpFinSummaryResponse,
   CvpAnalysisResponse,
+  ExpectedLossResponse,
   FinancialUploadListResponse,
   FinancialUploadSummary,
+  GrowthValueResponse,
   MakeOrBuyResponse,
   OnboardingStatus,
   PerformanceKpiResponse,
@@ -457,4 +460,46 @@ export async function calculateCorpFinSummary(
     body: JSON.stringify({ currency: "INR", ...inputs }),
   });
   return res.data as CorpFinSummaryResponse;
+}
+
+export async function calculateConcentrationHhi(
+  token: string,
+  workspaceId: string,
+  exposures: Array<{ counterparty: string; amount: string }>,
+): Promise<ConcentrationHhiResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/risk/concentration-hhi`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", exposures }),
+  });
+  return res.data as ConcentrationHhiResponse;
+}
+
+export async function calculateExpectedLoss(
+  token: string,
+  workspaceId: string,
+  scenarios: Array<{ scenario: string; probability: string; loss_amount: string }>,
+): Promise<ExpectedLossResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/risk/expected-loss`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", scenarios }),
+  });
+  return res.data as ExpectedLossResponse;
+}
+
+export async function calculateGrowthValue(
+  token: string,
+  workspaceId: string,
+  inputs: Record<string, string | undefined>,
+): Promise<GrowthValueResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/growth/value`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as GrowthValueResponse;
 }
