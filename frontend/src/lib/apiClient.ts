@@ -4,6 +4,7 @@
  */
 
 import type {
+  BoardPackResponse,
   BudgetVarianceResponse,
   BusinessBriefResponse,
   CapexAppraisalResponse,
@@ -502,4 +503,18 @@ export async function calculateGrowthValue(
     body: JSON.stringify({ currency: "INR", ...inputs }),
   });
   return res.data as GrowthValueResponse;
+}
+
+export async function fetchBoardPack(
+  token: string,
+  workspaceId: string,
+  uploadId: string,
+  minimumCashBuffer?: string,
+): Promise<BoardPackResponse> {
+  const qs = minimumCashBuffer ? `?minimum_cash_buffer=${encodeURIComponent(minimumCashBuffer)}` : "";
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/board-pack${qs}`,
+    { token },
+  );
+  return res.data as BoardPackResponse;
 }

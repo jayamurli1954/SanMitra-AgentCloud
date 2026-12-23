@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActionsView } from "./components/ActionsView";
+import { BoardPackView } from "./components/BoardPackView";
 import { BriefView } from "./components/BriefView";
 import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
@@ -73,6 +74,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "risks", label: "Risk Indicators" },
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
+  { id: "board-pack", label: "Board Pack" },
   { id: "settings", label: "Workspace & Settings" },
 ];
 
@@ -829,6 +831,13 @@ export default function App() {
                 const ok = await revalidateOnboarding(true);
                 return ok && genRef.current === capturedGen && activeUploadRef.current === capturedUp;
               }}
+            />
+          )}
+          {route === "board-pack" && state.activeUploadId && (
+            <BoardPackView
+              token={state.token}
+              workspaceId={activeWs.workspace_id}
+              uploadId={state.activeUploadId}
             />
           )}
         </main>

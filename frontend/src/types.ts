@@ -17,6 +17,7 @@ export type RouteId =
   | "risks"
   | "actions"
   | "brief"
+  | "board-pack"
   | "settings";
 
 export type CustomerAccessState =
@@ -729,4 +730,48 @@ export interface GrowthValueResponse {
     indicative_equity_value: string | null;
   };
   disclosure: string;
+}
+
+/** CFO-13 Executive Board Pack. */
+export interface BoardPackResponse {
+  board_pack_version: string;
+  lineage: {
+    workspace_id: string;
+    upload_id: string;
+    upload_version: number;
+    company_id: string;
+    company_name: string;
+    as_of_date: string;
+    evaluation_date: string;
+    currency: string;
+  };
+  executive_summary: {
+    reported_cash_and_bank: string;
+    receivables_total: string;
+    receivables_overdue: string;
+    receivables_due_unknown_total: string;
+    payables_total: string;
+    payables_overdue: string;
+    payables_due_unknown_total: string;
+    net_trade_exposure: string;
+    ar_reconciliation_status: string;
+    ap_reconciliation_status: string;
+  };
+  treasury_summary: {
+    minimum_cash_buffer: string;
+    minimum_projected_cash: string;
+    minimum_projected_cash_week: number | null;
+    earliest_negative_week: number | null;
+    earliest_buffer_breach_week: number | null;
+    peak_buffer_gap: string;
+  };
+  warnings_summary: {
+    total: number;
+    active: number;
+    high_or_critical: number;
+    top_warnings: CfoWarningSignal[];
+  };
+  actions_summary: CfoActionsSummary;
+  disclosure: string;
+  markdown: string;
 }
