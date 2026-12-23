@@ -11,6 +11,7 @@ export type RouteId =
   | "liquidity"
   | "treasury"
   | "planning"
+  | "cost-strategy"
   | "risks"
   | "actions"
   | "brief"
@@ -568,6 +569,65 @@ export interface PerformanceKpiResponse {
     quick_ratio: KpiMetric;
     debt_to_equity: KpiMetric;
     interest_coverage: KpiMetric;
+  };
+  disclosure: string;
+}
+
+/** CFO-07 CVP & Break-Even Analysis. */
+export interface CvpAnalysisResponse {
+  engine_version: string;
+  currency: string;
+  unit_economics: {
+    selling_price_per_unit: string;
+    variable_cost_per_unit: string;
+    unit_contribution_margin: string;
+    contribution_margin_ratio_pct: string | null;
+    contribution_margin_ratio_reason: string | null;
+  };
+  break_even: {
+    fixed_costs: string;
+    break_even_units_ceiling: number | null;
+    break_even_units_exact: string | null;
+    break_even_revenue: string | null;
+    reason: string | null;
+  };
+  actual_volume_summary: {
+    units_sold: string;
+    total_revenue: string;
+    total_variable_cost: string;
+    total_contribution: string;
+    operating_profit: string;
+    margin_of_safety_units: string | null;
+    margin_of_safety_pct: string | null;
+  } | null;
+  disclosure: string;
+}
+
+/** CFO-08 Make-or-Buy Decision Support. */
+export interface MakeOrBuyResponse {
+  engine_version: string;
+  currency: string;
+  volume_units: string;
+  make_option: {
+    fixed_cost: string;
+    variable_cost_total: string;
+    opportunity_cost: string;
+    total_cost: string;
+    effective_unit_cost: string;
+  };
+  buy_option: {
+    purchase_cost_total: string;
+    fixed_setup_cost: string;
+    unavoidable_fixed_cost_retained: string;
+    total_cost: string;
+    effective_unit_cost: string;
+  };
+  comparison: {
+    indicated_option: "make" | "buy" | "indifferent";
+    net_advantage_amount: string;
+    net_savings_if_buying: string;
+    indifference_volume_units: string | null;
+    indifference_reason: string | null;
   };
   disclosure: string;
 }
