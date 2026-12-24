@@ -235,7 +235,7 @@ def test_migration_model_parity_and_privileges_sd_r08_sd_r09(pg_engines) -> None
                 "WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity"
             )
         ).scalar_one()
-        assert rls_count == 12
+        assert rls_count == 13
 
     model_idx_names = {idx.name for idx in AuthSession.__table__.indexes}
     assert "ix_auth_sessions_expires_at" in model_idx_names

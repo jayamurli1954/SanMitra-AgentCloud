@@ -14,6 +14,10 @@ import type {
   CfoSyncResult,
   CfoWarningListResponse,
   CfoWarningSignal,
+  ComplianceCategory,
+  ComplianceListResponse,
+  ComplianceObligation,
+  ComplianceStatus,
   ConcentrationHhiResponse,
   CorpFinSummaryResponse,
   CvpAnalysisResponse,
@@ -517,4 +521,55 @@ export async function fetchBoardPack(
     { token },
   );
   return res.data as BoardPackResponse;
+}
+
+export async function fetchComplianceObligations(
+  token: string,
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<ComplianceListResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/compliance/obligations`, {
+    token,
+    signal,
+  });
+  return res.data as ComplianceListResponse;
+}
+
+export async function createComplianceObligation(
+  token: string,
+  workspaceId: string,
+  body: {
+    category: ComplianceCategory;
+    title: string;
+    period_label: string;
+    authority_or_form?: string;
+    due_date?: string;
+    estimated_exposure_amount?: string;
+  },
+): Promise<ComplianceObligation> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/compliance/obligations`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.data as ComplianceObligation;
+}
+
+export async function updateComplianceObligation(
+  token: string,
+  workspaceId: string,
+  obligationId: string,
+  body: { status?: ComplianceStatus; evidence_reference?: string },
+): Promise<ComplianceObligation> {
+  const res = await requestJson(
+    `/api/v1/workspaces/${workspaceId}/cfo/compliance/obligations/${obligationId}`,
+    {
+      method: "PATCH",
+      token,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  return res.data as ComplianceObligation;
 }

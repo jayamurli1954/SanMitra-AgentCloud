@@ -11,6 +11,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActionsView } from "./components/ActionsView";
 import { BoardPackView } from "./components/BoardPackView";
 import { BriefView } from "./components/BriefView";
+import { ComplianceView } from "./components/ComplianceView";
 import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
 import { PlanningKpiView } from "./components/PlanningKpiView";
@@ -75,6 +76,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "actions", label: "Warnings & Actions" },
   { id: "brief", label: "Business Brief" },
   { id: "board-pack", label: "Board Pack" },
+  { id: "compliance", label: "Compliance" },
   { id: "settings", label: "Workspace & Settings" },
 ];
 
@@ -838,6 +840,13 @@ export default function App() {
               token={state.token}
               workspaceId={activeWs.workspace_id}
               uploadId={state.activeUploadId}
+            />
+          )}
+          {route === "compliance" && (
+            <ComplianceView
+              token={state.token}
+              workspaceId={activeWs.workspace_id}
+              canEdit={canUpload}
             />
           )}
         </main>
