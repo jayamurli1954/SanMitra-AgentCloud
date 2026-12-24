@@ -122,6 +122,14 @@ export function BoardPackView({
                 {pack.actions_summary.due_date_unknown_open}
               </span>
             </div>
+            <div className="kpi-card">
+              <span className="kpi-label">Compliance (CFO-12)</span>
+              <span className="kpi-value">{pack.compliance_summary.open}</span>
+              <span className="caption">
+                Overdue: {pack.compliance_summary.confirmed_overdue} &middot; Unknown Due:{" "}
+                {pack.compliance_summary.due_date_unknown_open}
+              </span>
+            </div>
           </section>
 
           <section className="card">

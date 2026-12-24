@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.cfo.actions import list_actions, list_warnings
+from app.cfo.compliance import list_obligations
 from app.cfo.formatting import escape_markdown, format_inr
 from app.cfo.service import (
     _load_consistent_snapshot,
@@ -36,6 +37,7 @@ def render_board_pack_markdown(pack: dict[str, Any]) -> str:
     tr = pack["treasury_summary"]
     ws = pack["warnings_summary"]
     acts = pack["actions_summary"]
+    comp = pack["compliance_summary"]
 
     co = escape_markdown(lin["company_name"])
     lines = [
@@ -61,7 +63,11 @@ def render_board_pack_markdown(pack: dict[str, Any]) -> str:
         f"- Total Actions: {acts['total']} | Open: {acts['open']} | Overdue: {acts['overdue']} | Due Date Unknown: {acts['due_date_unknown_open']}",
         f"- Awaiting Decision: {acts['awaiting_decision']} | Independently Verified: {acts['independently_verified']} | Closed: {acts['closed']}",
         "",
-        "## 5. Governance & Authority Disclosure",
+        "## 5. Statutory Compliance Oversight (CFO-12)",
+        f"- Total Obligations: {comp['total']} | Open: {comp['open']} | Confirmed Overdue: {comp['confirmed_overdue']} | Due Date Unknown: {comp['due_date_unknown_open']}",
+        f"- Pending CA Review: {comp['pending_ca_review']} | Filed & Verified: {comp['filed_verified']} | Open Exposure: {format_inr(Decimal(comp['open_estimated_exposure']))}",
+        "",
+        "## 6. Governance & Authority Disclosure",
         f"- {pack['disclosure']}",
     ]
     return "\n".join(lines)
@@ -98,6 +104,7 @@ def build_board_pack(
     )
     warns_res = list_warnings(session, user_id=user_id, workspace_id=workspace_id)
     acts_res = list_actions(session, user_id=user_id, workspace_id=workspace_id)
+    comp_res = list_obligations(session, user_id=user_id, workspace_id=workspace_id)
 
     _revalidate_delivery_authz(session, user_id=user_id, session_ref=validated_ref, workspace_id=workspace_id)
 
@@ -136,6 +143,7 @@ def build_board_pack(
             "top_warnings": active_warns[:5],
         },
         "actions_summary": acts_res["summary"],
+        "compliance_summary": comp_res["summary"],
         "disclosure": (
             "Prepared deterministically for internal management and board review (CFO-13). "
             "No AI-generated financial figures. External circulation, approval, certification, "

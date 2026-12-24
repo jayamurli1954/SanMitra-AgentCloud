@@ -12,6 +12,7 @@ import { ActionsView } from "./components/ActionsView";
 import { BoardPackView } from "./components/BoardPackView";
 import { BriefView } from "./components/BriefView";
 import { ComplianceView } from "./components/ComplianceView";
+import { TransformPartnerView } from "./components/TransformPartnerView";
 import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
 import { PlanningKpiView } from "./components/PlanningKpiView";
@@ -77,6 +78,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "brief", label: "Business Brief" },
   { id: "board-pack", label: "Board Pack" },
   { id: "compliance", label: "Compliance" },
+  { id: "transform-partnering", label: "Transform & Partner" },
   { id: "settings", label: "Workspace & Settings" },
 ];
 
@@ -848,6 +850,9 @@ export default function App() {
               workspaceId={activeWs.workspace_id}
               canEdit={canUpload}
             />
+          )}
+          {route === "transform-partnering" && (
+            <TransformPartnerView token={state.token} workspaceId={activeWs.workspace_id} />
           )}
         </main>
       </div>

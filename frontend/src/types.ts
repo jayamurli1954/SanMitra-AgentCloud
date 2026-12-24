@@ -19,6 +19,7 @@ export type RouteId =
   | "brief"
   | "board-pack"
   | "compliance"
+  | "transform-partnering"
   | "settings";
 
 export type CustomerAccessState =
@@ -773,6 +774,7 @@ export interface BoardPackResponse {
     top_warnings: CfoWarningSignal[];
   };
   actions_summary: CfoActionsSummary;
+  compliance_summary: ComplianceListResponse["summary"];
   disclosure: string;
   markdown: string;
 }
@@ -834,5 +836,47 @@ export interface ComplianceListResponse {
     open_estimated_exposure: string;
   };
   evaluation_date: string;
+  disclosure: string;
+}
+
+/** CFO-14 Finance Process Transformation ROI. */
+export interface TransformationRoiResponse {
+  engine_version: string;
+  currency: string;
+  close_cycle: {
+    baseline_close_days: string | null;
+    target_close_days: string | null;
+    reduction_days: string | null;
+    reduction_pct: string | null;
+  };
+  capacity_and_roi: {
+    hours_saved_per_month: string | null;
+    estimated_monthly_capacity_value: string | null;
+    net_monthly_estimated_value: string | null;
+    estimated_payback_months: string | null;
+    payback_reason: string | null;
+  };
+  disclosure: string;
+}
+
+/** CFO-15 Business Partnering Scorecard. */
+export interface PartneringScorecardResponse {
+  engine_version: string;
+  metrics: Array<{
+    department: string;
+    metric_name: string;
+    direction: "higher_is_better" | "lower_is_better";
+    target_value: string;
+    actual_value: string;
+    favourable_variance: string;
+    variance_pct: string | null;
+    status: "favourable" | "adverse" | "on_target";
+  }>;
+  summary: {
+    total: number;
+    favourable: number;
+    adverse: number;
+    on_target: number;
+  };
   disclosure: string;
 }

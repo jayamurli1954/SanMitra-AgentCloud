@@ -27,8 +27,10 @@ import type {
   GrowthValueResponse,
   MakeOrBuyResponse,
   OnboardingStatus,
+  PartneringScorecardResponse,
   PerformanceKpiResponse,
   SessionInfo,
+  TransformationRoiResponse,
   TreasuryWorkingCapitalResponse,
   WorkspaceAgentListResponse,
   WorkspaceMemberListResponse,
@@ -572,4 +574,38 @@ export async function updateComplianceObligation(
     },
   );
   return res.data as ComplianceObligation;
+}
+
+export async function calculateTransformationRoi(
+  token: string,
+  workspaceId: string,
+  inputs: Record<string, string | undefined>,
+): Promise<TransformationRoiResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/transformation/roi`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...inputs }),
+  });
+  return res.data as TransformationRoiResponse;
+}
+
+export async function calculatePartneringScorecard(
+  token: string,
+  workspaceId: string,
+  metrics: Array<{
+    department: string;
+    metric_name: string;
+    direction: "higher_is_better" | "lower_is_better";
+    target_value: string;
+    actual_value: string;
+  }>,
+): Promise<PartneringScorecardResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/partnering/scorecard`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ metrics }),
+  });
+  return res.data as PartneringScorecardResponse;
 }
