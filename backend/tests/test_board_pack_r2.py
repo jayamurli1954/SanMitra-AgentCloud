@@ -46,6 +46,15 @@ def test_board_pack_markdown_renders_all_sections_safely() -> None:
             "independently_verified": 1,
             "closed": 1,
         },
+        "compliance_summary": {
+            "total": 3,
+            "open": 2,
+            "confirmed_overdue": 1,
+            "due_date_unknown_open": 1,
+            "pending_ca_review": 1,
+            "filed_verified": 1,
+            "open_estimated_exposure": "75000.00",
+        },
         "disclosure": "Human A4 authority retained.",
     }
     md = render_board_pack_markdown(sample)
@@ -54,7 +63,8 @@ def test_board_pack_markdown_renders_all_sections_safely() -> None:
     assert "## 2. 13-Week Liquidity Outlook (CFO-04)" in md
     assert "## 3. Early-Warning Signals (CFO-17)" in md
     assert "## 4. Management Action Tracker (CFO-18)" in md
-    assert "## 5. Governance & Authority Disclosure" in md
+    assert "## 5. Statutory Compliance Oversight (CFO-12)" in md
+    assert "## 6. Governance & Authority Disclosure" in md
     assert "Due Date Unknown: 1" in md
     assert "not_independently_reconciled" in md
     assert "Human A4 authority retained." in md
