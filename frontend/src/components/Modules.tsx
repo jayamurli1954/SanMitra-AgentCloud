@@ -13,7 +13,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "../types";
-import { AgingBarChart, ConcentrationBarChart, LiquidityHorizonChart } from "./Charts";
+import { AgingBarChart, ConcentrationBarChart, LiquidityHorizonChart, SnapshotMixChart } from "./Charts";
 
 function KpiCard({
   label,
@@ -64,6 +64,9 @@ export function ExecutiveDashboard({
               Upload Snapshot
             </button>
           )}
+          <button type="button" className="btn btn--secondary" onClick={() => onNavigate("board-pack")}>
+            Board Pack
+          </button>
           <button type="button" className="btn btn--primary" onClick={() => onNavigate("brief")}>
             Open Business Brief
           </button>
@@ -134,6 +137,12 @@ export function ExecutiveDashboard({
           tone={intel.payables.due_date_unknown.count > 0 ? "warning" : undefined}
         />
       </div>
+
+      <SnapshotMixChart
+        cash={intel.cash_and_liquidity.reported_cash_and_bank}
+        receivables={intel.receivables.total_outstanding}
+        payables={intel.payables.total_outstanding}
+      />
 
       <div className="two-col">
         <div className="card">

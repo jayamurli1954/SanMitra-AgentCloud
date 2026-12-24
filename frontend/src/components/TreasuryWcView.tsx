@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchTreasuryWorkingCapital } from "../lib/apiClient";
 import { formatInrExact } from "../lib/format";
 import type { TreasuryWorkingCapitalResponse } from "../types";
+import { TreasuryLadderChart } from "./Charts";
 
 export function TreasuryWcView({
   token,
@@ -137,6 +138,8 @@ export function TreasuryWcView({
               <span className="caption">{wc.inventory_included_in_ntwc ? "AR + Inv − AP" : "AR − AP (no inventory)"}</span>
             </div>
           </section>
+
+          <TreasuryLadderChart weeks={tr.rolling_13_week_ladder} />
 
           <section className="card">
             <h3>13-Week Direct Cash-Flow Ladder (CFO-04)</h3>

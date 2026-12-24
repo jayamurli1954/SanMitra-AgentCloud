@@ -90,9 +90,24 @@ export function CostStrategyView({
       <section className="card">
         <div className="toolbar">
           <h3>CVP &amp; Break-Even Analysis (CFO-07)</h3>
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runCvp()}>
-            Calculate CVP
-          </button>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn--secondary"
+              disabled={busy}
+              onClick={() => {
+                setCvpPrice("1200.00");
+                setCvpVar("720.00");
+                setCvpFixed("240000.00");
+                setCvpUnits("650");
+              }}
+            >
+              Load Sample
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runCvp()}>
+              Calculate CVP
+            </button>
+          </div>
         </div>
         <div className="kpi-grid">
           <label className="field">
