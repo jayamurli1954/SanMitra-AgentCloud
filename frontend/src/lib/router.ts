@@ -7,6 +7,7 @@ import type { RouteId } from "../types";
 
 export const ALLOWED_ROUTES: readonly RouteId[] = [
   "dashboard",
+  "diagnostics-accounting",
   "upload",
   "history",
   "receivables",

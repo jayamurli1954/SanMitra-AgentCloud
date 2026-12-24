@@ -4,6 +4,7 @@ export type WorkspaceRole = "owner" | "admin" | "analyst" | "viewer";
 
 export type RouteId =
   | "dashboard"
+  | "diagnostics-accounting"
   | "upload"
   | "history"
   | "receivables"
@@ -878,5 +879,56 @@ export interface PartneringScorecardResponse {
     adverse: number;
     on_target: number;
   };
+  disclosure: string;
+}
+
+/** CFO-01 Diagnostic Readiness & CFO-02 Accounting Oversight. */
+export interface DiagnosticReadinessResponse {
+  engine_version: string;
+  company_name: string;
+  diagnostic_depth: "essential" | "comprehensive" | "strategic";
+  overall_readiness: "verified" | "conditional" | "incomplete" | "blocked";
+  counts: { verified: number; conditional: number; incomplete: number; blocked: number };
+  datasets: Array<{
+    dataset_name: string;
+    readiness_state: "verified" | "conditional" | "incomplete" | "blocked";
+    reason: string;
+    notes: string | null;
+  }>;
+  disclosure: string;
+}
+
+export interface TrialBalanceCheckResponse {
+  engine_version: string;
+  currency: string;
+  status: "balanced" | "out_of_balance" | "continuity_mismatch";
+  is_balanced: boolean;
+  line_count: number;
+  total_debits: string;
+  total_credits: string;
+  imbalance: string;
+  unmapped_account_count: number;
+  unmapped_accounts: Array<{ account_code: string; account_name: string }>;
+  opening_continuity_mismatch_count: number;
+  opening_continuity_mismatches: Array<{
+    account_code: string;
+    account_name: string;
+    prior_closing_net: string;
+    current_opening_net: string;
+    difference: string;
+  }>;
+  disclosure: string;
+}
+
+export interface BankReconResponse {
+  engine_version: string;
+  currency: string;
+  is_reconciled: boolean;
+  status: "reconciled" | "unreconciled_difference";
+  book_balance: string;
+  bank_statement_balance: string;
+  adjusted_bank_balance: string;
+  adjusted_book_balance: string;
+  unexplained_difference: string;
   disclosure: string;
 }

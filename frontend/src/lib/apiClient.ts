@@ -4,6 +4,7 @@
  */
 
 import type {
+  BankReconResponse,
   BoardPackResponse,
   BudgetVarianceResponse,
   BusinessBriefResponse,
@@ -21,6 +22,7 @@ import type {
   ConcentrationHhiResponse,
   CorpFinSummaryResponse,
   CvpAnalysisResponse,
+  DiagnosticReadinessResponse,
   ExpectedLossResponse,
   FinancialUploadListResponse,
   FinancialUploadSummary,
@@ -32,6 +34,7 @@ import type {
   SessionInfo,
   TransformationRoiResponse,
   TreasuryWorkingCapitalResponse,
+  TrialBalanceCheckResponse,
   WorkspaceAgentListResponse,
   WorkspaceMemberListResponse,
 } from "../types";
@@ -608,4 +611,69 @@ export async function calculatePartneringScorecard(
     body: JSON.stringify({ metrics }),
   });
   return res.data as PartneringScorecardResponse;
+}
+
+export async function evaluateDiagnosticReadiness(
+  token: string,
+  workspaceId: string,
+  body: {
+    company_name: string;
+    diagnostic_depth: "essential" | "comprehensive" | "strategic";
+    datasets: Array<{
+      dataset_name: string;
+      has_source_evidence: boolean;
+      reconciled: boolean;
+      is_fresh: boolean;
+      has_critical_blocker?: boolean;
+    }>;
+  },
+): Promise<DiagnosticReadinessResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/diagnostics/readiness`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.data as DiagnosticReadinessResponse;
+}
+
+export async function checkTrialBalance(
+  token: string,
+  workspaceId: string,
+  lines: Array<{
+    account_code: string;
+    account_name: string;
+    debit: string;
+    credit: string;
+    account_type?: string;
+  }>,
+): Promise<TrialBalanceCheckResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/trial-balance-check`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", lines }),
+  });
+  return res.data as TrialBalanceCheckResponse;
+}
+
+export async function runBankReconciliation(
+  token: string,
+  workspaceId: string,
+  body: {
+    book_balance: string;
+    bank_statement_balance: string;
+    deposits_in_transit?: string;
+    unpresented_cheques?: string;
+    bank_charges_unrecorded?: string;
+    direct_credits_unrecorded?: string;
+  },
+): Promise<BankReconResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/bank-reconciliation`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency: "INR", ...body }),
+  });
+  return res.data as BankReconResponse;
 }
