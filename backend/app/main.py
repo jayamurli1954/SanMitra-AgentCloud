@@ -15,6 +15,7 @@ from app.api.v1.cfo_actions import router as cfo_actions_router
 from app.api.v1.cfo_capex import router as cfo_capex_router
 from app.api.v1.cfo_compliance import router as cfo_compliance_router
 from app.api.v1.cfo_cost_strategy import router as cfo_cost_strategy_router
+from app.api.v1.cfo_diagnostics import router as cfo_diagnostics_router
 from app.api.v1.cfo_planning import router as cfo_planning_router
 from app.api.v1.cfo_risk_growth import router as cfo_risk_growth_router
 from app.api.v1.cfo_transform import router as cfo_transform_router
@@ -119,6 +120,7 @@ def create_app() -> FastAPI:
     application.include_router(cfo_capex_router, prefix="/api")
     application.include_router(cfo_compliance_router, prefix="/api")
     application.include_router(cfo_cost_strategy_router, prefix="/api")
+    application.include_router(cfo_diagnostics_router, prefix="/api")
     application.include_router(cfo_planning_router, prefix="/api")
     application.include_router(cfo_risk_growth_router, prefix="/api")
     application.include_router(cfo_transform_router, prefix="/api")

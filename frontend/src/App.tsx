@@ -12,6 +12,7 @@ import { ActionsView } from "./components/ActionsView";
 import { BoardPackView } from "./components/BoardPackView";
 import { BriefView } from "./components/BriefView";
 import { ComplianceView } from "./components/ComplianceView";
+import { DiagnosticsAccountingView } from "./components/DiagnosticsAccountingView";
 import { TransformPartnerView } from "./components/TransformPartnerView";
 import { CapexCorpFinView } from "./components/CapexCorpFinView";
 import { CostStrategyView } from "./components/CostStrategyView";
@@ -63,6 +64,7 @@ const MAX_CONSECUTIVE_REVALIDATE_FAILURES = 2;
 
 const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: "dashboard", label: "Executive Dashboard" },
+  { id: "diagnostics-accounting", label: "Diagnostics & Acct" },
   { id: "upload", label: "Upload Workbook" },
   { id: "history", label: "Snapshot History" },
   { id: "receivables", label: "Receivables" },
@@ -789,6 +791,13 @@ export default function App() {
 
           {route === "dashboard" && state.intelligence && (
             <ExecutiveDashboard intel={state.intelligence} canUpload={canUpload} onNavigate={navigate} />
+          )}
+          {route === "diagnostics-accounting" && (
+            <DiagnosticsAccountingView
+              token={state.token}
+              workspaceId={activeWs.workspace_id}
+              workspaceName={activeWs.name}
+            />
           )}
           {route === "receivables" && state.intelligence && (
             <SideIntelligenceView side={state.intelligence.receivables} heading="Receivables Intelligence" entityLabel="Customer" />
