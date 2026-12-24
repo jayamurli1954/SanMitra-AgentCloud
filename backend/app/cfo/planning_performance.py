@@ -11,6 +11,7 @@ Adheres strictly to approved Phase R1A GP-01..GP-15 controls:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -256,5 +257,128 @@ def compute_performance_kpis(
         "disclosure": (
             "All KPIs and ratios are computed deterministically from supplied finite Decimal inputs. "
             "Missing or non-positive denominators return null rather than zero or inferred values."
+        ),
+    }
+
+
+def simulate_runway(
+    *,
+    current_cash: Decimal,
+    monthly_revenue: Decimal,
+    monthly_opex: Decimal,
+    overdue_ar: Decimal = _ZERO,
+    delta_monthly_opex: Decimal = _ZERO,
+    ar_collection_pct: Decimal = _ZERO,
+    mom_revenue_growth_pct: Decimal = _ZERO,
+    horizon_months: int = 12,
+    as_of_date: date | None = None,
+    currency: str = "INR",
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    """Stateless deterministic What-If cash runway simulator (unrounded intermediates, 2-dp presentation)."""
+    if current_cash < _ZERO:
+        raise ValueError("current_cash cannot be negative.")
+    if monthly_revenue < _ZERO:
+        raise ValueError("monthly_revenue cannot be negative.")
+    if monthly_opex < _ZERO:
+        raise ValueError("monthly_opex cannot be negative.")
+    if overdue_ar < _ZERO:
+        raise ValueError("overdue_ar cannot be negative.")
+    if ar_collection_pct < _ZERO or ar_collection_pct > _ONE_HUNDRED:
+        raise ValueError("ar_collection_pct must be between 0 and 100.")
+    if mom_revenue_growth_pct < Decimal("-90") or mom_revenue_growth_pct > Decimal("200"):
+        raise ValueError("mom_revenue_growth_pct must be between -90 and 200.")
+    if horizon_months < 1 or horizon_months > 24:
+        raise ValueError("horizon_months must be between 1 and 24.")
+
+    base_date = as_of_date or datetime.now(UTC).date()
+    cash_inflow_boost = overdue_ar * (ar_collection_pct / _ONE_HUNDRED)
+    starting_cash_adjusted = current_cash + cash_inflow_boost
+    adjusted_opex = max(_ZERO, monthly_opex + delta_monthly_opex)
+
+    baseline_net_burn = monthly_opex - monthly_revenue
+    adjusted_net_burn_m1 = adjusted_opex - monthly_revenue
+
+    if baseline_net_burn > _ZERO:
+        baseline_runway_months: str | None = dec2(current_cash / baseline_net_burn)
+        baseline_runway_reason = None
+    else:
+        baseline_runway_months = None
+        baseline_runway_reason = "Cash-flow positive or break-even at baseline monthly burn."
+
+    growth_factor = Decimal("1") + (mom_revenue_growth_pct / _ONE_HUNDRED)
+    running_cash = starting_cash_adjusted
+    rev_m = monthly_revenue
+    zero_cash_months: Decimal | None = None
+    schedule: list[dict[str, Any]] = []
+
+    max_sim_months = max(60, horizon_months)
+    for m in range(1, max_sim_months + 1):
+        if m > 1:
+            rev_m = rev_m * growth_factor
+        net_cf = rev_m - adjusted_opex
+        prev_cash = running_cash
+        running_cash = prev_cash + net_cf
+
+        if zero_cash_months is None and running_cash <= _ZERO:
+            if prev_cash <= _ZERO:
+                zero_cash_months = _ZERO
+            elif net_cf < _ZERO:
+                zero_cash_months = Decimal(m - 1) + (prev_cash / (-net_cf))
+            else:
+                zero_cash_months = Decimal(m)
+
+        if m <= horizon_months:
+            schedule.append(
+                {
+                    "month_index": m,
+                    "revenue": dec2(rev_m),
+                    "opex": dec2(adjusted_opex),
+                    "net_cash_flow": dec2(net_cf),
+                    "closing_cash": dec2(running_cash),
+                }
+            )
+
+    if zero_cash_months is not None:
+        simulated_runway_months: str | None = dec2(zero_cash_months)
+        zero_cash_days = int((zero_cash_months * Decimal("30.4375")).to_integral_value())
+        zero_cash_date: str | None = (base_date + timedelta(days=zero_cash_days)).isoformat()
+        runway_status = "finite"
+        runway_reason = None
+    else:
+        simulated_runway_months = None
+        zero_cash_date = None
+        runway_status = "self_sustaining"
+        runway_reason = f"Cash remains positive across the {max_sim_months}-month simulation window."
+
+    return {
+        "engine_version": PLANNING_PERFORMANCE_ENGINE_VERSION,
+        "currency": currency,
+        "stateless": True,
+        "snapshot_id": snapshot_id,
+        "as_of_date": base_date.isoformat(),
+        "baseline": {
+            "current_cash": dec2(current_cash),
+            "monthly_revenue": dec2(monthly_revenue),
+            "monthly_opex": dec2(monthly_opex),
+            "overdue_ar": dec2(overdue_ar),
+            "monthly_net_burn": dec2(baseline_net_burn),
+            "runway_months": baseline_runway_months,
+            "runway_reason": baseline_runway_reason,
+        },
+        "simulated": {
+            "cash_inflow_boost": dec2(cash_inflow_boost),
+            "starting_cash_adjusted": dec2(starting_cash_adjusted),
+            "adjusted_monthly_opex": dec2(adjusted_opex),
+            "month1_net_burn": dec2(adjusted_net_burn_m1),
+            "runway_months": simulated_runway_months,
+            "zero_cash_date": zero_cash_date,
+            "runway_status": runway_status,
+            "runway_reason": runway_reason,
+            "horizon_months": horizon_months,
+            "schedule": schedule,
+        },
+        "disclosure": (
+            "Stateless deterministic simulation only; no snapshot records were modified or persisted."
         ),
     }

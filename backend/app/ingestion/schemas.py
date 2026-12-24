@@ -3,11 +3,71 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
-from typing import Literal
+from decimal import Decimal, InvalidOperation
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+SnapshotSourceType = Literal["manual_xlsx", "csv_import", "api_sync"]
+
+
+def _coerce_exact_decimal(value: Any) -> Decimal:
+    """Coerce int, str, or Decimal into finite Decimal without binary float drift."""
+    if isinstance(value, bool):
+        raise ValueError("Boolean is not a valid decimal value.")
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Decimal value must be finite.")
+        return value
+    try:
+        dec = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError("Invalid decimal value.") from exc
+    if not dec.is_finite():
+        raise ValueError("Decimal value must be finite.")
+    return dec
+
+
+ExactDecimal = Annotated[Decimal, BeforeValidator(_coerce_exact_decimal)]
+
+
+class ApAgingItemSchemaV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    party: str = Field(min_length=1, max_length=200)
+    bill_no: str = Field(min_length=1, max_length=100)
+    bill_date: date
+    due_date: date | None = None
+    pending_amount: ExactDecimal
+    is_msme: bool = False
+
+
+class GstSummarySchemaV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filing_period: str | None = Field(default=None, max_length=32)
+    gstr1_taxable_value: ExactDecimal | None = None
+    gstr2b_itc_available: ExactDecimal | None = None
+    gst_payable: ExactDecimal | None = None
+
+
+class SnapshotSchemaV1(BaseModel):
+    """Canonical frozen ingestion contract shared by .xlsx, CSV, and API sync."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["v1"] = "v1"
+    source_type: SnapshotSourceType = "manual_xlsx"
+    company_name: str = Field(min_length=1, max_length=200)
+    as_of_date: date
+    financial_year_start: date
+    currency: str = Field(default="INR", min_length=3, max_length=8)
+    cash_and_bank: ExactDecimal | None = None
+    income_fytd: ExactDecimal | None = None
+    expense_fytd: ExactDecimal | None = None
+    ap_aging: list[ApAgingItemSchemaV1] = Field(default_factory=list)
+    gst_summary: GstSummarySchemaV1 | None = None
 
 
 class ValidationIssueResponse(BaseModel):
@@ -59,8 +119,10 @@ class FinancialUploadSummary(BaseModel):
     ap_due_date_unknown_total: str
     uploaded_by_user_id: UUID
     created_at: datetime
+    source_type: SnapshotSourceType = "manual_xlsx"
     ingestion_engine_available: bool = True
     cfo_execution_engine_available: bool = False
+    ai_narrative_enabled: bool = False
     issues: list[ValidationIssueResponse] = []
 
 

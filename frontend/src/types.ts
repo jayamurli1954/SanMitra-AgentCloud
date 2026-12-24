@@ -989,3 +989,41 @@ export interface FinancialStatementsResponse {
   } | null;
   disclosure: string;
 }
+
+export interface RunwaySimulationMonthRow {
+  month_index: number;
+  revenue: string;
+  opex: string;
+  net_cash_flow: string;
+  closing_cash: string;
+}
+
+export interface RunwaySimulationResponse {
+  engine_version: string;
+  currency: string;
+  stateless: boolean;
+  snapshot_id: string | null;
+  as_of_date: string;
+  baseline: {
+    current_cash: string;
+    monthly_revenue: string;
+    monthly_opex: string;
+    overdue_ar: string;
+    monthly_net_burn: string;
+    runway_months: string | null;
+    runway_reason: string | null;
+  };
+  simulated: {
+    cash_inflow_boost: string;
+    starting_cash_adjusted: string;
+    adjusted_monthly_opex: string;
+    month1_net_burn: string;
+    runway_months: string | null;
+    zero_cash_date: string | null;
+    runway_status: "finite" | "self_sustaining";
+    runway_reason: string | null;
+    horizon_months: number;
+    schedule: RunwaySimulationMonthRow[];
+  };
+  disclosure: string;
+}
