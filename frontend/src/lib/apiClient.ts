@@ -24,6 +24,7 @@ import type {
   CvpAnalysisResponse,
   DiagnosticReadinessResponse,
   ExpectedLossResponse,
+  FinancialStatementsResponse,
   FinancialUploadListResponse,
   FinancialUploadSummary,
   GrowthValueResponse,
@@ -676,4 +677,43 @@ export async function runBankReconciliation(
     body: JSON.stringify({ currency: "INR", ...body }),
   });
   return res.data as BankReconResponse;
+}
+
+export async function generateFinancialStatementsFromXlsx(
+  token: string,
+  workspaceId: string,
+  file: File,
+): Promise<FinancialStatementsResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/financial-statements-upload`, {
+    method: "POST",
+    token,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "X-Filename": file.name,
+    },
+    body: file,
+  });
+  return res.data as FinancialStatementsResponse;
+}
+
+export async function generateFinancialStatementsFromLines(
+  token: string,
+  workspaceId: string,
+  companyName: string,
+  lines: Array<{
+    account_code: string;
+    account_name: string;
+    account_type: string;
+    subtype: string;
+    debit: string;
+    credit: string;
+  }>,
+): Promise<FinancialStatementsResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/financial-statements`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ company_name: companyName, currency: "INR", lines }),
+  });
+  return res.data as FinancialStatementsResponse;
 }
