@@ -534,7 +534,7 @@ def test_migration_0009_force_rls_and_downgrade_guard() -> None:
                     "WHERE n.nspname='public' AND c.relforcerowsecurity"
                 )
             ).scalar()
-            assert force_rls == 12
+            assert force_rls == 13
 
         os.environ["DATABASE_URL"] = MIGRATOR_URL
         command.downgrade(cfg, "20261214_0008")

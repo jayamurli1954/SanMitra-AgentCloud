@@ -18,6 +18,7 @@ export type RouteId =
   | "actions"
   | "brief"
   | "board-pack"
+  | "compliance"
   | "settings";
 
 export type CustomerAccessState =
@@ -774,4 +775,64 @@ export interface BoardPackResponse {
   actions_summary: CfoActionsSummary;
   disclosure: string;
   markdown: string;
+}
+
+/** CFO-12 Statutory Compliance Oversight. */
+export type ComplianceCategory =
+  | "gst"
+  | "tds_tcs"
+  | "income_tax"
+  | "payroll_labour"
+  | "corporate_mca"
+  | "msme"
+  | "fema"
+  | "customs"
+  | "other";
+
+export type ComplianceStatus =
+  | "open"
+  | "in_preparation"
+  | "pending_ca_review"
+  | "filed_verified"
+  | "waived_documented"
+  | "not_applicable";
+
+export interface ComplianceObligation {
+  id: string;
+  workspace_id: string;
+  obligation_key: string;
+  category: ComplianceCategory;
+  title: string;
+  authority_or_form: string | null;
+  period_label: string;
+  applicability_status: "applicable" | "not_applicable" | "pending_qualification";
+  due_date: string | null;
+  due_date_status: "unknown" | "overdue" | "scheduled";
+  is_overdue: boolean;
+  status: ComplianceStatus;
+  estimated_exposure_amount: string | null;
+  currency: string;
+  qualified_reviewer_note: string | null;
+  evidence_reference: string | null;
+  verified_by_user_id: string | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ComplianceListResponse {
+  obligations: ComplianceObligation[];
+  summary: {
+    total: number;
+    open: number;
+    confirmed_overdue: number;
+    due_within_7d: number;
+    due_within_30d: number;
+    due_date_unknown_open: number;
+    pending_ca_review: number;
+    filed_verified: number;
+    open_estimated_exposure: string;
+  };
+  evaluation_date: string;
+  disclosure: string;
 }

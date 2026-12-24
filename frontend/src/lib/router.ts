@@ -21,6 +21,7 @@ export const ALLOWED_ROUTES: readonly RouteId[] = [
   "actions",
   "brief",
   "board-pack",
+  "compliance",
   "settings",
 ] as const;
 
