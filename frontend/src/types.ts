@@ -932,3 +932,60 @@ export interface BankReconResponse {
   unexplained_difference: string;
   disclosure: string;
 }
+
+/** CFO-02 Trial Balance, Trading, P&L & Balance Sheet. */
+export interface FinancialStatementsResponse {
+  engine_version: string;
+  company_name: string;
+  as_of_date: string | null;
+  currency: string;
+  trial_balance: {
+    is_balanced: boolean;
+    total_debits: string;
+    total_credits: string;
+    imbalance: string;
+    line_count: number;
+    lines: Array<{
+      account_code: string;
+      account_name: string;
+      account_type: string;
+      subtype: string;
+      debit: string;
+      credit: string;
+    }>;
+  };
+  statements_available: boolean;
+  withheld_reason: string | null;
+  trading_account: {
+    sales_revenue: string;
+    cogs_and_direct_expenses: string;
+    gross_profit: string;
+    gross_margin_pct: string | null;
+  } | null;
+  profit_and_loss: {
+    gross_profit: string;
+    other_income: string;
+    indirect_operating_expenses: string;
+    ebitda: string;
+    depreciation: string;
+    ebit: string;
+    finance_costs: string;
+    net_profit: string;
+    net_margin_pct: string | null;
+  } | null;
+  balance_sheet: {
+    fixed_assets_net: string;
+    current_assets: string;
+    total_assets: string;
+    capital_and_reserves: string;
+    current_period_net_profit: string;
+    total_equity: string;
+    non_current_liabilities: string;
+    current_liabilities: string;
+    total_liabilities: string;
+    total_equity_and_liabilities: string;
+    balance_sheet_difference: string;
+    is_balance_sheet_balanced: boolean;
+  } | null;
+  disclosure: string;
+}

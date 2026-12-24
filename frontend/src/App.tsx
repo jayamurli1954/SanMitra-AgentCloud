@@ -169,7 +169,7 @@ export default function App() {
   // Auto-logout after 5 minutes of static screen inactivity while keeping active users signed in.
   useEffect(() => {
     if (!state.token || !state.session) return;
-    let timerId = window.setTimeout(() => {
+    const handleIdleTimeout = () => {
       const tok = tokenRef.current;
       abortAllInFlight();
       dispatch({
@@ -177,21 +177,14 @@ export default function App() {
         sessionExpired: true,
         error: "Signed out due to 5 minutes of inactivity. Please sign in again.",
       });
-      if (tok) void logoutSession(tok);
-    }, IDLE_TIMEOUT_MS);
+      if (tok && !DEV_TOKEN_AUTH_ENABLED) void logoutSession(tok);
+    };
+
+    let timerId = window.setTimeout(handleIdleTimeout, IDLE_TIMEOUT_MS);
 
     const resetIdle = () => {
       window.clearTimeout(timerId);
-      timerId = window.setTimeout(() => {
-        const tok = tokenRef.current;
-        abortAllInFlight();
-        dispatch({
-          type: "CLEAR_ALL",
-          sessionExpired: true,
-          error: "Signed out due to 5 minutes of inactivity. Please sign in again.",
-        });
-        if (tok) void logoutSession(tok);
-      }, IDLE_TIMEOUT_MS);
+      timerId = window.setTimeout(handleIdleTimeout, IDLE_TIMEOUT_MS);
     };
 
     const events: Array<keyof WindowEventMap> = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];

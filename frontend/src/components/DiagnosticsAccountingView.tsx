@@ -4,9 +4,20 @@
  */
 
 import { useState } from "react";
-import { checkTrialBalance, evaluateDiagnosticReadiness, runBankReconciliation } from "../lib/apiClient";
+import {
+  checkTrialBalance,
+  evaluateDiagnosticReadiness,
+  generateFinancialStatementsFromLines,
+  generateFinancialStatementsFromXlsx,
+  runBankReconciliation,
+} from "../lib/apiClient";
 import { formatInrExact } from "../lib/format";
-import type { BankReconResponse, DiagnosticReadinessResponse, TrialBalanceCheckResponse } from "../types";
+import type {
+  BankReconResponse,
+  DiagnosticReadinessResponse,
+  FinancialStatementsResponse,
+  TrialBalanceCheckResponse,
+} from "../types";
 
 export function DiagnosticsAccountingView({
   token,
@@ -31,6 +42,8 @@ export function DiagnosticsAccountingView({
   const [deposits, setDeposits] = useState("");
   const [cheques, setCheques] = useState("");
   const [reconRes, setReconRes] = useState<BankReconResponse | null>(null);
+  const [stmtRes, setStmtRes] = useState<FinancialStatementsResponse | null>(null);
+  const [stmtFile, setStmtFile] = useState<File | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +112,45 @@ export function DiagnosticsAccountingView({
       setReconRes(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bank reconciliation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onUploadStatements() {
+    if (!stmtFile) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await generateFinancialStatementsFromXlsx(token, workspaceId, stmtFile);
+      setStmtRes(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate financial statements from workbook.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onLoadSampleStatements() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await generateFinancialStatementsFromLines(token, workspaceId, workspaceName, [
+        { account_code: "4001", account_name: "Sales Revenue", account_type: "income", subtype: "sales", debit: "0", credit: "2500000" },
+        { account_code: "4101", account_name: "Other Income", account_type: "income", subtype: "other", debit: "0", credit: "75000" },
+        { account_code: "5001", account_name: "Cost of Goods Sold", account_type: "expense", subtype: "cogs", debit: "1450000", credit: "0" },
+        { account_code: "5101", account_name: "Operating Expenses", account_type: "expense", subtype: "indirect", debit: "425000", credit: "0" },
+        { account_code: "5201", account_name: "Depreciation", account_type: "expense", subtype: "depreciation", debit: "90000", credit: "0" },
+        { account_code: "5301", account_name: "Finance Cost", account_type: "expense", subtype: "finance", debit: "60000", credit: "0" },
+        { account_code: "1101", account_name: "Fixed Assets", account_type: "asset", subtype: "fixed", debit: "1200000", credit: "0" },
+        { account_code: "1201", account_name: "Current Assets & Cash", account_type: "asset", subtype: "current", debit: "1450000", credit: "0" },
+        { account_code: "3001", account_name: "Share Capital & Reserves", account_type: "equity", subtype: "capital", debit: "0", credit: "1300000" },
+        { account_code: "2101", account_name: "Term Loans", account_type: "liability", subtype: "loan", debit: "0", credit: "450000" },
+        { account_code: "2201", account_name: "Current Liabilities", account_type: "liability", subtype: "creditor", debit: "0", credit: "350000" },
+      ]);
+      setStmtRes(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sample statements generation failed.");
     } finally {
       setBusy(false);
     }
@@ -240,6 +292,110 @@ export function DiagnosticsAccountingView({
               </div>
             </div>
             <p className="caption">{reconRes.disclosure}</p>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="toolbar">
+          <div>
+            <h3>Financial Statements (Trial Balance &middot; Trading &middot; P&amp;L &middot; Balance Sheet)</h3>
+            <p className="caption">
+              Upload an .xlsx containing a <strong>TrialBalance</strong> sheet (like the ABC Industrial demo workbooks) or load sample data.
+            </p>
+          </div>
+          <div className="btn-row">
+            <input
+              type="file"
+              accept=".xlsx"
+              onChange={(e) => setStmtFile(e.target.files?.[0] ?? null)}
+              aria-label="Upload TrialBalance xlsx"
+            />
+            <button type="button" className="btn btn--secondary" disabled={busy || !stmtFile} onClick={() => void onUploadStatements()}>
+              Generate from .xlsx
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void onLoadSampleStatements()}>
+              Load Sample Statements
+            </button>
+          </div>
+        </div>
+
+        {stmtRes && (
+          <div className="stack">
+            {!stmtRes.statements_available && (
+              <div className="banner banner--warning" role="alert">
+                Statements withheld: {stmtRes.withheld_reason}
+              </div>
+            )}
+
+            {stmtRes.statements_available && stmtRes.trading_account && stmtRes.profit_and_loss && stmtRes.balance_sheet && (
+              <div className="two-col">
+                <div className="card">
+                  <h4 className="card-title">Trading &amp; Profit &amp; Loss Account ({stmtRes.company_name})</h4>
+                  <table className="fin-table">
+                    <tbody>
+                      <tr><td>Sales / Direct Revenue</td><td className="num">{formatInrExact(stmtRes.trading_account.sales_revenue)}</td></tr>
+                      <tr><td>Less: COGS &amp; Direct Expenses</td><td className="num">{formatInrExact(stmtRes.trading_account.cogs_and_direct_expenses)}</td></tr>
+                      <tr><td><strong>Gross Profit</strong> ({stmtRes.trading_account.gross_margin_pct ?? "N/A"}%)</td><td className="num"><strong>{formatInrExact(stmtRes.trading_account.gross_profit)}</strong></td></tr>
+                      <tr><td>Add: Other Income</td><td className="num">{formatInrExact(stmtRes.profit_and_loss.other_income)}</td></tr>
+                      <tr><td>Less: Indirect Operating Expenses</td><td className="num">{formatInrExact(stmtRes.profit_and_loss.indirect_operating_expenses)}</td></tr>
+                      <tr><td><strong>EBITDA</strong></td><td className="num"><strong>{formatInrExact(stmtRes.profit_and_loss.ebitda)}</strong></td></tr>
+                      <tr><td>Less: Depreciation</td><td className="num">{formatInrExact(stmtRes.profit_and_loss.depreciation)}</td></tr>
+                      <tr><td>Less: Finance Costs</td><td className="num">{formatInrExact(stmtRes.profit_and_loss.finance_costs)}</td></tr>
+                      <tr><td><strong>Net Profit</strong> ({stmtRes.profit_and_loss.net_margin_pct ?? "N/A"}%)</td><td className="num"><strong>{formatInrExact(stmtRes.profit_and_loss.net_profit)}</strong></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="card">
+                  <h4 className="card-title">Balance Sheet ({stmtRes.as_of_date ?? "As of date"})</h4>
+                  <table className="fin-table">
+                    <tbody>
+                      <tr><td>Capital &amp; Reserves</td><td className="num">{formatInrExact(stmtRes.balance_sheet.capital_and_reserves)}</td></tr>
+                      <tr><td>Current Period Net Profit</td><td className="num">{formatInrExact(stmtRes.balance_sheet.current_period_net_profit)}</td></tr>
+                      <tr><td>Non-Current / Loan Liabilities</td><td className="num">{formatInrExact(stmtRes.balance_sheet.non_current_liabilities)}</td></tr>
+                      <tr><td>Current Liabilities</td><td className="num">{formatInrExact(stmtRes.balance_sheet.current_liabilities)}</td></tr>
+                      <tr><td><strong>Total Equity &amp; Liabilities</strong></td><td className="num"><strong>{formatInrExact(stmtRes.balance_sheet.total_equity_and_liabilities)}</strong></td></tr>
+                      <tr><td>Fixed Assets (Net)</td><td className="num">{formatInrExact(stmtRes.balance_sheet.fixed_assets_net)}</td></tr>
+                      <tr><td>Current Assets</td><td className="num">{formatInrExact(stmtRes.balance_sheet.current_assets)}</td></tr>
+                      <tr><td><strong>Total Assets</strong></td><td className="num"><strong>{formatInrExact(stmtRes.balance_sheet.total_assets)}</strong></td></tr>
+                      <tr><td>Difference</td><td className="num">{formatInrExact(stmtRes.balance_sheet.balance_sheet_difference)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="table-wrap">
+              <h4 className="card-title">
+                Trial Balance ({stmtRes.trial_balance.line_count} accounts &middot; Debits{" "}
+                {formatInrExact(stmtRes.trial_balance.total_debits)} / Credits{" "}
+                {formatInrExact(stmtRes.trial_balance.total_credits)})
+              </h4>
+              <table className="fin-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Account</th>
+                    <th>Type</th>
+                    <th className="num">Debit</th>
+                    <th className="num">Credit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stmtRes.trial_balance.lines.map((l) => (
+                    <tr key={l.account_code}>
+                      <td>{l.account_code}</td>
+                      <td>{l.account_name}</td>
+                      <td>{l.account_type}{l.subtype ? ` / ${l.subtype}` : ""}</td>
+                      <td className="num">{formatInrExact(l.debit)}</td>
+                      <td className="num">{formatInrExact(l.credit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="caption">{stmtRes.disclosure}</p>
           </div>
         )}
       </section>
