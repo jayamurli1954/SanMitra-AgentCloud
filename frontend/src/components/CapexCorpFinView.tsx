@@ -94,9 +94,24 @@ export function CapexCorpFinView({
       <section className="card">
         <div className="toolbar">
           <h3>CapEx &amp; Investment Appraisal (CFO-09)</h3>
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runCapex()}>
-            Evaluate Project
-          </button>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn--secondary"
+              disabled={busy}
+              onClick={() => {
+                setOutlay("500000.00");
+                setRate("12.00");
+                setFlowsCsv("180000, 210000, 240000, 220000");
+                setTerminal("50000.00");
+              }}
+            >
+              Load Sample
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runCapex()}>
+              Evaluate Project
+            </button>
+          </div>
         </div>
         <div className="kpi-grid">
           <label className="field">

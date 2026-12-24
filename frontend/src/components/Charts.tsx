@@ -4,7 +4,7 @@
  */
 
 import { formatInrExact, formatPctExact, toChartCoord } from "../lib/format";
-import type { LiquidityHorizon, SideIntelligence } from "../types";
+import type { LiquidityHorizon, SideIntelligence, TreasuryWeekRow } from "../types";
 
 export function AgingBarChart({ side, title }: { side: SideIntelligence; title: string }) {
   const buckets = [
@@ -193,6 +193,77 @@ export function LiquidityHorizonChart({
         <span><i style={{ background: "#8a6116" }} /> Due Today</span>
         <span><i style={{ background: "#438c7a" }} /> Future in Horizon</span>
         <span><i style={{ background: "#102b3f" }} /> Cash &amp; Bank ({formatInrExact(cashStr)})</span>
+      </div>
+    </div>
+  );
+}
+
+export function SnapshotMixChart({
+  cash,
+  receivables,
+  payables,
+}: {
+  cash: string;
+  receivables: string;
+  payables: string;
+}) {
+  const rows = [
+    { label: "Cash & Bank", val: cash, color: "#166a53" },
+    { label: "Receivables", val: receivables, color: "#2d5680" },
+    { label: "Payables", val: payables, color: "#b66828" },
+  ];
+  const maxVal = Math.max(...rows.map((r) => toChartCoord(r.val)), 1);
+
+  return (
+    <div className="card">
+      <h3 className="card-title">Snapshot Balance Mix</h3>
+      <p className="card-sub">Cash &amp; bank vs. total trade receivables and payables (INR)</p>
+      <svg className="chart-svg" viewBox="0 0 460 120" role="img" aria-label="Snapshot balance mix in INR">
+        <title>Snapshot Balance Mix in INR</title>
+        {rows.map((r, idx) => {
+          const y = 12 + idx * 36;
+          const w = Math.max(toChartCoord(r.val) > 0 ? 4 : 0, Math.round((toChartCoord(r.val) / maxVal) * 230));
+          return (
+            <g key={r.label}>
+              <text x="4" y={y + 16} className="svg-label">{r.label}</text>
+              <rect x="92" y={y + 2} width="230" height="20" rx="4" fill="#eef3f2" />
+              <rect x="92" y={y + 2} width={w} height="20" rx="4" fill={r.color} />
+              <text x="330" y={y + 16} className="svg-value">{formatInrExact(r.val)}</text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+export function TreasuryLadderChart({ weeks }: { weeks: TreasuryWeekRow[] }) {
+  const maxAbs = Math.max(...weeks.map((w) => Math.abs(toChartCoord(w.closing_cash))), 1);
+  return (
+    <div className="card">
+      <h3 className="card-title">13-Week Closing Cash Trajectory (CFO-04)</h3>
+      <p className="card-sub">Green bars = positive closing balance; amber = below buffer; red = projected shortfall</p>
+      <svg className="chart-svg" viewBox="0 0 520 150" role="img" aria-label="13-week closing cash projection">
+        <title>13-Week Closing Cash Trajectory</title>
+        <line x1="20" y1="88" x2="505" y2="88" stroke="#c8d6d4" strokeWidth="1" />
+        {weeks.map((w, idx) => {
+          const val = toChartCoord(w.closing_cash);
+          const barH = Math.max(val !== 0 ? 4 : 0, Math.round((Math.abs(val) / maxAbs) * 68));
+          const x = 24 + idx * 37;
+          const y = val >= 0 ? 88 - barH : 88;
+          const fill = w.is_negative ? "#9a372f" : w.breaches_buffer ? "#8a6116" : "#2f6e5f";
+          return (
+            <g key={w.week_number}>
+              <rect x={x} y={y} width="24" height={barH} rx="3" fill={fill} />
+              <text x={x + 12} y="138" textAnchor="middle" className="svg-label">W{w.week_number}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="legend">
+        <span><i style={{ background: "#2f6e5f" }} /> Positive / Above Buffer</span>
+        <span><i style={{ background: "#8a6116" }} /> Below Buffer</span>
+        <span><i style={{ background: "#9a372f" }} /> Projected Shortfall</span>
       </div>
     </div>
   );

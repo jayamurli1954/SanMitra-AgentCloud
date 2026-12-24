@@ -61,27 +61,54 @@ const REVALIDATE_COOLDOWN_MS = 15_000;
 const PERIODIC_REVALIDATE_MS = 60_000;
 /** Max consecutive network failures before concealing sensitive financial reports until auth is re-verified. */
 const MAX_CONSECUTIVE_REVALIDATE_FAILURES = 2;
+/** Auto-logout after 5 minutes of complete UI inactivity. */
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
-const NAV_ITEMS: ReadonlyArray<{ id: RouteId; label: string }> = [
-  { id: "dashboard", label: "Executive Dashboard" },
-  { id: "diagnostics-accounting", label: "Diagnostics & Acct" },
-  { id: "upload", label: "Upload Workbook" },
-  { id: "history", label: "Snapshot History" },
-  { id: "receivables", label: "Receivables" },
-  { id: "payables", label: "Payables" },
-  { id: "liquidity", label: "Cash & Liquidity" },
-  { id: "treasury", label: "Treasury & WC" },
-  { id: "planning", label: "Planning & KPIs" },
-  { id: "cost-strategy", label: "Cost & Strategy" },
-  { id: "capex-finance", label: "CapEx & Finance" },
-  { id: "risk-growth", label: "Risk & Growth" },
-  { id: "risks", label: "Risk Indicators" },
-  { id: "actions", label: "Warnings & Actions" },
-  { id: "brief", label: "Business Brief" },
-  { id: "board-pack", label: "Board Pack" },
-  { id: "compliance", label: "Compliance" },
-  { id: "transform-partnering", label: "Transform & Partner" },
-  { id: "settings", label: "Workspace & Settings" },
+const NAV_GROUPS: ReadonlyArray<{ group: string; items: ReadonlyArray<{ id: RouteId; label: string }> }> = [
+  {
+    group: "Overview & Diagnostics",
+    items: [
+      { id: "dashboard", label: "Executive Dashboard" },
+      { id: "diagnostics-accounting", label: "Diagnostics & Acct" },
+      { id: "upload", label: "Upload Workbook" },
+      { id: "history", label: "Snapshot History" },
+    ],
+  },
+  {
+    group: "Cash & Working Capital",
+    items: [
+      { id: "receivables", label: "Receivables" },
+      { id: "payables", label: "Payables" },
+      { id: "liquidity", label: "Cash & Liquidity" },
+      { id: "treasury", label: "Treasury & WC" },
+    ],
+  },
+  {
+    group: "Planning & Strategy",
+    items: [
+      { id: "planning", label: "Planning & KPIs" },
+      { id: "cost-strategy", label: "Cost & Strategy" },
+      { id: "capex-finance", label: "CapEx & Finance" },
+      { id: "transform-partnering", label: "Transform & Partner" },
+    ],
+  },
+  {
+    group: "Risk, Compliance & Actions",
+    items: [
+      { id: "risk-growth", label: "Risk & Growth" },
+      { id: "risks", label: "Risk Indicators" },
+      { id: "actions", label: "Warnings & Actions" },
+      { id: "compliance", label: "Compliance" },
+    ],
+  },
+  {
+    group: "Board & Governance",
+    items: [
+      { id: "brief", label: "Business Brief" },
+      { id: "board-pack", label: "Board Pack" },
+      { id: "settings", label: "Workspace & Settings" },
+    ],
+  },
 ];
 
 export default function App() {
@@ -138,6 +165,46 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileMenuOpen]);
+
+  // Auto-logout after 5 minutes of static screen inactivity while keeping active users signed in.
+  useEffect(() => {
+    if (!state.token || !state.session) return;
+    let timerId = window.setTimeout(() => {
+      const tok = tokenRef.current;
+      abortAllInFlight();
+      dispatch({
+        type: "CLEAR_ALL",
+        sessionExpired: true,
+        error: "Signed out due to 5 minutes of inactivity. Please sign in again.",
+      });
+      if (tok) void logoutSession(tok);
+    }, IDLE_TIMEOUT_MS);
+
+    const resetIdle = () => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        const tok = tokenRef.current;
+        abortAllInFlight();
+        dispatch({
+          type: "CLEAR_ALL",
+          sessionExpired: true,
+          error: "Signed out due to 5 minutes of inactivity. Please sign in again.",
+        });
+        if (tok) void logoutSession(tok);
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const events: Array<keyof WindowEventMap> = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];
+    for (const ev of events) {
+      window.addEventListener(ev, resetIdle, { passive: true });
+    }
+    return () => {
+      window.clearTimeout(timerId);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetIdle);
+      }
+    };
+  }, [state.token, state.session]);
 
   const abortAllInFlight = useCallback(() => {
     authAbortRef.current?.abort();
@@ -553,7 +620,7 @@ export default function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <img className="auth-logo" src="/sanmitra-agentcloud-logo.jpg" alt="SanMitra AgentCloud" />
+          <img className="auth-logo" src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" />
           <p className="eyebrow">INTELLIGENT AGENTS. SMARTER BUSINESS.</p>
           <h1>CFO financial intelligence built for clarity.</h1>
           {state.error && <div className="banner banner--high" role="alert">{state.error}</div>}
@@ -594,7 +661,7 @@ export default function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <img className="auth-logo" src="/sanmitra-agentcloud-logo.jpg" alt="SanMitra AgentCloud" />
+          <img className="auth-logo" src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" />
           <p className="eyebrow">ONBOARDING</p>
           <h1>Create your business workspace</h1>
           <p className="card-sub">Signed in as {state.session.user.email}</p>
@@ -620,7 +687,6 @@ export default function App() {
     activeWs.role,
     isEntitled && !state.accessRevoked,
   );
-  const visibleNavItems = NAV_ITEMS.filter((item) => item.id !== "upload" || canUpload);
   const needsReport = ["dashboard", "receivables", "payables", "liquidity", "risks", "brief"].includes(route);
   const isLoading = state.loadingMeta || state.loadingUploads || state.loadingReport;
   const activeBannerError = state.error ?? state.reportError ?? state.uploadsError ?? state.metaError;
@@ -633,27 +699,35 @@ export default function App() {
         aria-label="Primary navigation"
       >
         <div className="sidebar-brand">
-          <img src="/sanmitra-agentcloud-logo.jpg" alt="SanMitra AgentCloud" className="sidebar-logo" />
+          <img src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" className="sidebar-logo" />
           <div>
             <p className="eyebrow">SANMITRA</p>
-            <strong>AgentCloud</strong>
+            <strong>OfficeMitra</strong>
           </div>
         </div>
         <nav className="sidebar-nav">
-          {visibleNavItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-item ${route === item.id ? "nav-item--active" : ""}`}
-              onClick={() => navigate(item.id)}
-              aria-current={route === item.id ? "page" : undefined}
-            >
-              {item.label}
-            </button>
+          {NAV_GROUPS.map((grp) => (
+            <div key={grp.group} className="nav-group">
+              <p className="nav-group-label">{grp.group}</p>
+              {grp.items.map((item) => {
+                if (item.id === "upload" && !canUpload) return null;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`nav-item ${route === item.id ? "nav-item--active" : ""}`}
+                    onClick={() => navigate(item.id)}
+                    aria-current={route === item.id ? "page" : undefined}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </nav>
         <div className="sidebar-footer">
-          <p className="caption">Autonomous execution: Not yet available</p>
+          <p className="caption">Advisory only (A1–A3) &middot; Human A4 approval</p>
           <button type="button" className="btn btn--secondary btn--sm" onClick={handleLogout}>
             Sign Out
           </button>

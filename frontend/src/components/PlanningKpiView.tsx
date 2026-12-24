@@ -107,9 +107,24 @@ export function PlanningKpiView({
       <section className="card">
         <div className="toolbar">
           <h3>Budget vs. Actual &amp; Rolling Forecast (CFO-03)</h3>
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runVariance()}>
-            Calculate Variance
-          </button>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn--secondary"
+              disabled={busy}
+              onClick={() =>
+                setLines([
+                  { category: "Operating Revenue", direction: "higher_is_better", budget_amount: "1200000", actual_amount: "1285000", remaining_forecast_amount: "450000" },
+                  { category: "Operating Expenses", direction: "lower_is_better", budget_amount: "850000", actual_amount: "810000", remaining_forecast_amount: "290000" },
+                ])
+              }
+            >
+              Load Sample
+            </button>
+            <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runVariance()}>
+              Calculate Variance
+            </button>
+          </div>
         </div>
         <div className="table-wrap">
           <table className="data-table">
