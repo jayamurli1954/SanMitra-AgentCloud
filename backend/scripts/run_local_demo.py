@@ -4,7 +4,7 @@ ZERO production or API changes:
 - Strictly refuses to run in staging or production.
 - Loads backend/.env (key=value lines, without printing secrets).
 - Forces AUTH_PROVIDER=local_test and starts uvicorn on 127.0.0.1:8000.
-- Mints a short-lived (10-minute) ES256 JWT from the exact live in-memory
+- Mints an 8-hour ES256 JWT from the exact live in-memory
   app.state.auth_provider and prints it once in the terminal to paste into
   http://127.0.0.1:5173.
 """
@@ -48,7 +48,7 @@ def main() -> None:
 
     os.environ["AGENTCLOUD_ENV"] = env_name
     os.environ["AUTH_PROVIDER"] = "local_test"
-    os.environ.setdefault("AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS", "28800")
+    os.environ["AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS"] = "28800"
 
     import uvicorn
     from app.auth.local_test_provider import LocalTestAuthProvider
