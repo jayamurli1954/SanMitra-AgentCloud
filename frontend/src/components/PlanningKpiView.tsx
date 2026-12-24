@@ -4,9 +4,9 @@
  */
 
 import { useState } from "react";
-import { calculateBudgetVariance, calculatePerformanceKpis } from "../lib/apiClient";
+import { calculateBudgetVariance, calculatePerformanceKpis, simulateRunway } from "../lib/apiClient";
 import { formatInrExact } from "../lib/format";
-import type { BudgetVarianceResponse, PerformanceKpiResponse } from "../types";
+import type { BudgetVarianceResponse, PerformanceKpiResponse, RunwaySimulationResponse } from "../types";
 
 interface EditableLine {
   category: string;
@@ -43,6 +43,15 @@ export function PlanningKpiView({
     total_equity: "",
   });
   const [kpis, setKpis] = useState<PerformanceKpiResponse | null>(null);
+  const [simCash, setSimCash] = useState("1500000");
+  const [simRev, setSimRev] = useState("450000");
+  const [simOpex, setSimOpex] = useState("650000");
+  const [simOverdueAr, setSimOverdueAr] = useState("500000");
+  const [simDeltaOpex, setSimDeltaOpex] = useState("0");
+  const [simArPct, setSimArPct] = useState("25");
+  const [simMomGrowth, setSimMomGrowth] = useState("3");
+  const [simHorizon, setSimHorizon] = useState(12);
+  const [simulation, setSimulation] = useState<RunwaySimulationResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +91,29 @@ export function PlanningKpiView({
       setKpis(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "KPI calculation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runSimulation() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await simulateRunway(token, workspaceId, {
+        currency: "INR",
+        current_cash: simCash,
+        monthly_revenue: simRev,
+        monthly_opex: simOpex,
+        overdue_ar: simOverdueAr || "0",
+        delta_monthly_opex: simDeltaOpex || "0",
+        ar_collection_pct: simArPct || "0",
+        mom_revenue_growth_pct: simMomGrowth || "0",
+        horizon_months: simHorizon,
+      });
+      setSimulation(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Runway simulation failed.");
     } finally {
       setBusy(false);
     }
@@ -262,6 +294,130 @@ export function PlanningKpiView({
               <span className="kpi-label">Interest Coverage</span>
               <span className="kpi-value">{kpis.kpis.interest_coverage.value ?? "N/A"}x</span>
             </div>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="toolbar">
+          <div>
+            <h3>What-If Cash Runway Simulator (Stateless)</h3>
+            <p className="caption">
+              Test OpEx changes, AR collection acceleration, and MoM revenue growth without altering saved snapshots.
+            </p>
+          </div>
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void runSimulation()}>
+            Run Simulation
+          </button>
+        </div>
+        <div className="kpi-grid">
+          <label className="field">
+            <span>Current Cash &amp; Bank (INR)</span>
+            <input type="text" value={simCash} onChange={(e) => setSimCash(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Monthly Revenue (INR)</span>
+            <input type="text" value={simRev} onChange={(e) => setSimRev(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Monthly OpEx (INR)</span>
+            <input type="text" value={simOpex} onChange={(e) => setSimOpex(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Overdue Receivables (INR)</span>
+            <input type="text" value={simOverdueAr} onChange={(e) => setSimOverdueAr(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Monthly Burn Change &Delta; OpEx (INR)</span>
+            <input type="text" value={simDeltaOpex} onChange={(e) => setSimDeltaOpex(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>AR Collection Acceleration ({simArPct}%)</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={simArPct}
+              onChange={(e) => setSimArPct(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>MoM Revenue Growth ({simMomGrowth}%)</span>
+            <input
+              type="range"
+              min={-25}
+              max={25}
+              step={1}
+              value={simMomGrowth}
+              onChange={(e) => setSimMomGrowth(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Horizon ({simHorizon} months)</span>
+            <input
+              type="range"
+              min={3}
+              max={24}
+              step={3}
+              value={simHorizon}
+              onChange={(e) => setSimHorizon(Number(e.target.value))}
+            />
+          </label>
+        </div>
+
+        {simulation && (
+          <div className="stack">
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">AR Inflow Boost</span>
+                <span className="kpi-value">{formatInrExact(simulation.simulated.cash_inflow_boost)}</span>
+                <span className="caption">Adjusted Cash: {formatInrExact(simulation.simulated.starting_cash_adjusted)}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Adjusted Month-1 Net Burn</span>
+                <span className="kpi-value">{formatInrExact(simulation.simulated.month1_net_burn)}</span>
+                <span className="caption">Baseline Burn: {formatInrExact(simulation.baseline.monthly_net_burn)}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Simulated Runway</span>
+                <span className="kpi-value">
+                  {simulation.simulated.runway_months !== null
+                    ? `${simulation.simulated.runway_months} mo`
+                    : "Self-Sustaining"}
+                </span>
+                <span className="caption">
+                  {simulation.simulated.zero_cash_date
+                    ? `Zero-cash date: ${simulation.simulated.zero_cash_date}`
+                    : simulation.simulated.runway_reason}
+                </span>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    <th>Projected Revenue</th>
+                    <th>Adjusted OpEx</th>
+                    <th>Net Cash Flow</th>
+                    <th>Closing Cash</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {simulation.simulated.schedule.map((row) => (
+                    <tr key={row.month_index}>
+                      <td>M{row.month_index}</td>
+                      <td className="num">{formatInrExact(row.revenue)}</td>
+                      <td className="num">{formatInrExact(row.opex)}</td>
+                      <td className="num">{formatInrExact(row.net_cash_flow)}</td>
+                      <td className="num">{formatInrExact(row.closing_cash)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="caption">{simulation.disclosure}</p>
           </div>
         )}
       </section>

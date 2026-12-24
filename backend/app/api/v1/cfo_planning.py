@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from app.cfo.planning_performance import (
     compute_budget_variance,
     compute_performance_kpis,
     parse_optional_decimal,
+    simulate_runway,
 )
 from app.entitlements.service import REPORT_VIEW_ALLOWED_ROLES, require_entitled_agent
 
@@ -66,6 +68,22 @@ class KpiRequest(BaseModel):
     total_equity: str | None = None
 
 
+class SimulateRunwayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_id: UUID | None = None
+    currency: str = Field(default="INR", min_length=3, max_length=8)
+    as_of_date: date | None = None
+    current_cash: str
+    monthly_revenue: str
+    monthly_opex: str
+    overdue_ar: str = "0"
+    delta_monthly_opex: str = "0"
+    ar_collection_pct: str = "0"
+    mom_revenue_growth_pct: str = "0"
+    horizon_months: int = Field(default=12, ge=1, le=24)
+
+
 @router.post("/planning/variance")
 async def post_budget_variance(
     workspace_id: UUID,
@@ -100,6 +118,41 @@ async def post_budget_variance(
     return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
 
 
+@router.post("/simulate")
+async def post_simulate_runway(
+    workspace_id: UUID,
+    body: SimulateRunwayRequest,
+    _ctx: AuthenticatedContext = Depends(get_active_session_context),
+    _entitled=Depends(require_entitled_agent("cfo_agent", allowed_roles=REPORT_VIEW_ALLOWED_ROLES)),
+) -> JSONResponse:
+    try:
+        current_cash = parse_optional_decimal(body.current_cash, field_name="current_cash")
+        monthly_revenue = parse_optional_decimal(body.monthly_revenue, field_name="monthly_revenue")
+        monthly_opex = parse_optional_decimal(body.monthly_opex, field_name="monthly_opex")
+        if current_cash is None or monthly_revenue is None or monthly_opex is None:
+            raise ValueError("current_cash, monthly_revenue, and monthly_opex are required.")
+        overdue_ar = parse_optional_decimal(body.overdue_ar, field_name="overdue_ar")
+        delta_opex = parse_optional_decimal(body.delta_monthly_opex, field_name="delta_monthly_opex")
+        ar_pct = parse_optional_decimal(body.ar_collection_pct, field_name="ar_collection_pct")
+        growth_pct = parse_optional_decimal(body.mom_revenue_growth_pct, field_name="mom_revenue_growth_pct")
+        payload = simulate_runway(
+            current_cash=current_cash,
+            monthly_revenue=monthly_revenue,
+            monthly_opex=monthly_opex,
+            overdue_ar=overdue_ar if overdue_ar is not None else parse_optional_decimal("0", field_name="overdue_ar"),
+            delta_monthly_opex=delta_opex if delta_opex is not None else parse_optional_decimal("0", field_name="delta_monthly_opex"),
+            ar_collection_pct=ar_pct if ar_pct is not None else parse_optional_decimal("0", field_name="ar_collection_pct"),
+            mom_revenue_growth_pct=growth_pct if growth_pct is not None else parse_optional_decimal("0", field_name="mom_revenue_growth_pct"),
+            horizon_months=body.horizon_months,
+            as_of_date=body.as_of_date,
+            currency=body.currency,
+            snapshot_id=str(body.snapshot_id) if body.snapshot_id else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
+
+
 @router.post("/performance/kpis")
 async def post_performance_kpis(
     workspace_id: UUID,
@@ -122,6 +175,41 @@ async def post_performance_kpis(
             total_debt=parse_optional_decimal(body.total_debt, field_name="total_debt"),
             total_equity=parse_optional_decimal(body.total_equity, field_name="total_equity"),
             currency=body.currency,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
+
+
+@router.post("/simulate")
+async def post_simulate_runway(
+    workspace_id: UUID,
+    body: SimulateRunwayRequest,
+    _ctx: AuthenticatedContext = Depends(get_active_session_context),
+    _entitled=Depends(require_entitled_agent("cfo_agent", allowed_roles=REPORT_VIEW_ALLOWED_ROLES)),
+) -> JSONResponse:
+    try:
+        current_cash = parse_optional_decimal(body.current_cash, field_name="current_cash")
+        monthly_revenue = parse_optional_decimal(body.monthly_revenue, field_name="monthly_revenue")
+        monthly_opex = parse_optional_decimal(body.monthly_opex, field_name="monthly_opex")
+        if current_cash is None or monthly_revenue is None or monthly_opex is None:
+            raise ValueError("current_cash, monthly_revenue, and monthly_opex are required.")
+        overdue_ar = parse_optional_decimal(body.overdue_ar, field_name="overdue_ar")
+        delta_opex = parse_optional_decimal(body.delta_monthly_opex, field_name="delta_monthly_opex")
+        ar_pct = parse_optional_decimal(body.ar_collection_pct, field_name="ar_collection_pct")
+        growth_pct = parse_optional_decimal(body.mom_revenue_growth_pct, field_name="mom_revenue_growth_pct")
+        payload = simulate_runway(
+            current_cash=current_cash,
+            monthly_revenue=monthly_revenue,
+            monthly_opex=monthly_opex,
+            overdue_ar=overdue_ar if overdue_ar is not None else parse_optional_decimal("0", field_name="overdue_ar"),
+            delta_monthly_opex=delta_opex if delta_opex is not None else parse_optional_decimal("0", field_name="delta_monthly_opex"),
+            ar_collection_pct=ar_pct if ar_pct is not None else parse_optional_decimal("0", field_name="ar_collection_pct"),
+            mom_revenue_growth_pct=growth_pct if growth_pct is not None else parse_optional_decimal("0", field_name="mom_revenue_growth_pct"),
+            horizon_months=body.horizon_months,
+            as_of_date=body.as_of_date,
+            currency=body.currency,
+            snapshot_id=str(body.snapshot_id) if body.snapshot_id else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None

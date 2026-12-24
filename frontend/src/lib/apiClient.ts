@@ -32,6 +32,7 @@ import type {
   OnboardingStatus,
   PartneringScorecardResponse,
   PerformanceKpiResponse,
+  RunwaySimulationResponse,
   SessionInfo,
   TransformationRoiResponse,
   TreasuryWorkingCapitalResponse,
@@ -716,4 +717,29 @@ export async function generateFinancialStatementsFromLines(
     body: JSON.stringify({ company_name: companyName, currency: "INR", lines }),
   });
   return res.data as FinancialStatementsResponse;
+}
+
+export async function simulateRunway(
+  token: string,
+  workspaceId: string,
+  payload: {
+    snapshot_id?: string | null;
+    currency?: string;
+    current_cash: string;
+    monthly_revenue: string;
+    monthly_opex: string;
+    overdue_ar?: string;
+    delta_monthly_opex?: string;
+    ar_collection_pct?: string;
+    mom_revenue_growth_pct?: string;
+    horizon_months?: number;
+  },
+): Promise<RunwaySimulationResponse> {
+  const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/simulate`, {
+    method: "POST",
+    token,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return res.data as RunwaySimulationResponse;
 }

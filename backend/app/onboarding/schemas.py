@@ -46,6 +46,7 @@ class OnboardingStatusResponse(BaseModel):
     has_entitled_agent: bool
     onboarding_complete: bool
     cfo_execution_engine_available: bool = False
+    ai_narrative_enabled: bool = False
     workspaces: list[OnboardingWorkspaceSummary]
 
 
