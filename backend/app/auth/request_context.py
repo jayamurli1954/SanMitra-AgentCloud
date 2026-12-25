@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from dataclasses import dataclass
 from threading import Lock
+from weakref import WeakKeyDictionary
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import text
@@ -22,7 +23,8 @@ from app.auth.sync import auth_error_to_http_exception
 from app.db.context import set_transaction_tenant_context
 
 # FI-P01-R02: Per-engine compatibility cache to avoid ~8 catalog queries per request.
-_COMPAT_CACHE: dict[Engine, bool] = {}
+# WeakKeyDictionary avoids pinning disposed engines; only True is cached so transient errors recover.
+_COMPAT_CACHE: WeakKeyDictionary[Engine, bool] = WeakKeyDictionary()
 _COMPAT_CACHE_LOCK = Lock()
 
 
@@ -127,23 +129,16 @@ def require_auth_db_compatible(
     # FI-P01-R02: Check cache first to avoid redundant catalog queries.
     with _COMPAT_CACHE_LOCK:
         is_compatible = _COMPAT_CACHE.get(app_engine)
-    if is_compatible is None:
+    if not is_compatible:
         try:
             verify_auth_database_compatibility(app_engine)
             with _COMPAT_CACHE_LOCK:
                 _COMPAT_CACHE[app_engine] = True
         except AuthConfigurationError as exc:
-            with _COMPAT_CACHE_LOCK:
-                _COMPAT_CACHE[app_engine] = False
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Authentication service unavailable.",
             ) from exc
-    elif not is_compatible:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication service unavailable.",
-        )
     return app_engine
 
 

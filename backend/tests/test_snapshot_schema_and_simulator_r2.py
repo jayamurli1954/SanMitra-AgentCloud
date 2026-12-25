@@ -110,3 +110,12 @@ def test_simulate_runway_finite_and_self_sustaining() -> None:
     assert sustainable["simulated"]["runway_status"] == "self_sustaining"
     assert sustainable["simulated"]["runway_months"] is None
     assert len(sustainable["simulated"]["schedule"]) == 6
+
+
+def test_simulate_runway_rejects_extreme_magnitudes() -> None:
+    with pytest.raises(ValueError, match="finite amount"):
+        simulate_runway(
+            current_cash=Decimal("1e30"),
+            monthly_revenue=Decimal("1000"),
+            monthly_opex=Decimal("2000"),
+        )

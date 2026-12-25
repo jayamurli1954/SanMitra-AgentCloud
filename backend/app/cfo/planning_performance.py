@@ -276,6 +276,16 @@ def simulate_runway(
     snapshot_id: str | None = None,
 ) -> dict[str, Any]:
     """Stateless deterministic What-If cash runway simulator (unrounded intermediates, 2-dp presentation)."""
+    max_amount = Decimal("1e14")
+    for label, val in (
+        ("current_cash", current_cash),
+        ("monthly_revenue", monthly_revenue),
+        ("monthly_opex", monthly_opex),
+        ("overdue_ar", overdue_ar),
+        ("delta_monthly_opex", abs(delta_monthly_opex)),
+    ):
+        if not val.is_finite() or val > max_amount:
+            raise ValueError(f"{label} must be a finite amount <= {max_amount}.")
     if current_cash < _ZERO:
         raise ValueError("current_cash cannot be negative.")
     if monthly_revenue < _ZERO:

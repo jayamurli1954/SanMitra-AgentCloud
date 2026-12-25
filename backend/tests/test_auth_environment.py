@@ -36,6 +36,14 @@ def test_local_test_provider_env_isolation(monkeypatch) -> None:
     with pytest.raises(ValueError):
         create_app()
 
+    # Access token max TTL must be bounded per environment.
+    validate_auth_settings(Settings(environment="production", auth_access_token_max_ttl_seconds=3600))
+    with pytest.raises(ValueError):
+        validate_auth_settings(Settings(environment="production", auth_access_token_max_ttl_seconds=3601))
+    validate_auth_settings(Settings(environment="development", auth_provider="local_test", auth_access_token_max_ttl_seconds=28800))
+    with pytest.raises(ValueError):
+        validate_auth_settings(Settings(environment="development", auth_provider="local_test", auth_access_token_max_ttl_seconds=28801))
+
 
 def test_production_verifier_rejects_local_test_tokens() -> None:
     async def _run() -> None:

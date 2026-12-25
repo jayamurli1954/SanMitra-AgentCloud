@@ -100,8 +100,9 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
     monkeypatch.setenv("AUTH_SYNC_DATABASE_URL", AUTH_SYNC_URL)
 
     app = create_app()
-    provider = LocalTestAuthProvider()
     mig_eng = create_engine(MIGRATOR_URL)
+    created_ws_ids: list[str] = []
+    created_user_ids: list[str] = []
 
     try:
         # 1. Verify FORCE RLS and zero DELETE privileges on all 3 new tables.
@@ -122,35 +123,45 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
                 assert can_del is False, f"agentcloud_app must not have DELETE on {tbl}"
 
         with TestClient(app) as client:
-            app.state.auth_provider = provider
-            owner_tok = provider.issue_token(subject=f"owner-{uuid4()}", email=f"o-{uuid4()}@example.test")
-            reviewer_tok = provider.issue_token(subject=f"rev-{uuid4()}", email=f"r-{uuid4()}@example.test")
-            other_tok = provider.issue_token(subject=f"other-{uuid4()}", email=f"x-{uuid4()}@example.test")
+            provider: LocalTestAuthProvider = app.state.auth_provider
+            owner_tok = provider.mint_test_token(
+                subject=f"owner-{uuid4()}", session_id=str(uuid4()), email=f"o-{uuid4()}@example.test"
+            )
+            reviewer_tok = provider.mint_test_token(
+                subject=f"rev-{uuid4()}", session_id=str(uuid4()), email=f"r-{uuid4()}@example.test"
+            )
+            other_tok = provider.mint_test_token(
+                subject=f"other-{uuid4()}", session_id=str(uuid4()), email=f"x-{uuid4()}@example.test"
+            )
 
             s_owner = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {owner_tok}"}).json()
             s_rev = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {reviewer_tok}"}).json()
-            client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {other_tok}"})
+            s_other = client.post("/api/v1/auth/session", headers={"Authorization": f"Bearer {other_tok}"}).json()
 
             owner_uid = s_owner["user"]["id"]
             rev_uid = s_rev["user"]["id"]
             rev_email = s_rev["user"]["email"]
+            created_user_ids.extend([owner_uid, rev_uid, s_other["user"]["id"]])
 
             # Create Workspace A & Workspace B.
-            ws_a = client.post(
+            r_ws_a = client.post(
                 "/api/v1/onboarding/workspace",
                 headers={"Authorization": f"Bearer {owner_tok}"},
                 json={"name": "R2 Test WS A", "slug": f"r2-a-{uuid4().hex[:8]}"},
-            ).json()["workspace_id"]
-            ws_b = client.post(
+            )
+            assert r_ws_a.status_code == 201, r_ws_a.text
+            ws_a = r_ws_a.json()["workspace"]["id"]
+            r_ws_b = client.post(
                 "/api/v1/onboarding/workspace",
                 headers={"Authorization": f"Bearer {other_tok}"},
                 json={"name": "R2 Test WS B", "slug": f"r2-b-{uuid4().hex[:8]}"},
-            ).json()["workspace_id"]
+            )
+            assert r_ws_b.status_code == 201, r_ws_b.text
+            ws_b = r_ws_b.json()["workspace"]["id"]
+            created_ws_ids.extend([ws_a, ws_b])
 
-            with Session(mig_eng) as sess:
-                _grant_cfo_entitlement(sess, ws_a)
-                _grant_cfo_entitlement(sess, ws_b)
-                sess.commit()
+            _grant_cfo_entitlement(mig_eng, ws_a)
+            _grant_cfo_entitlement(mig_eng, ws_b)
 
             # Add Reviewer as active admin in Workspace A.
             add_res = client.post(
@@ -161,11 +172,15 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
             assert add_res.status_code in (200, 201), add_res.text
 
             # Upload synthetic workbook to WS A.
-            wb = _make_workbook_bytes(as_of=date(2026, 12, 14))
+            wb = _make_workbook_bytes()
             up_res = client.post(
                 f"/api/v1/workspaces/{ws_a}/financial-ingestion/uploads",
-                headers={"Authorization": f"Bearer {owner_tok}"},
-                files={"file": ("r2_test.xlsx", wb, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                headers={
+                    "Authorization": f"Bearer {owner_tok}",
+                    "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "X-Filename": "r2_test.xlsx",
+                },
+                content=wb,
             )
             assert up_res.status_code == 201, up_res.text
             upload_id = up_res.json()["upload_id"]
@@ -303,4 +318,22 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
             assert hist.status_code == 200
             assert len(hist.json()["history"]) >= 6
     finally:
+        with mig_eng.begin() as conn:
+            # cfo_* tables have FORCE RLS with no DELETE policy (agentcloud_migrator has NOBYPASSRLS);
+            # TRUNCATE is an owner-level operation so it cleanly resets the isolated test DB tables.
+            conn.execute(
+                text(
+                    "TRUNCATE TABLE public.cfo_action_history, "
+                    "public.cfo_management_actions, public.cfo_warning_signals"
+                )
+            )
+            for ws_id in created_ws_ids:
+                conn.execute(text("DELETE FROM public.financial_validation_issues WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("DELETE FROM public.financial_snapshot_items WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("DELETE FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("DELETE FROM public.agent_entitlements WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("DELETE FROM public.workspace_memberships WHERE workspace_id = :w"), {"w": ws_id})
+                conn.execute(text("DELETE FROM public.workspaces WHERE id = :w"), {"w": ws_id})
+            for uid in created_user_ids:
+                conn.execute(text("DELETE FROM public.auth_sessions WHERE user_id = :u"), {"u": uid})
         mig_eng.dispose()

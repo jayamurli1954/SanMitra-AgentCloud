@@ -452,6 +452,7 @@ def test_sf_f01a_refused_downgrade_with_accepted_upload_leaves_state_unchanged(m
         assert r_up.status_code == 201, r_up.text
         before_cat = _capture_full_security_catalogue(mig_engine)
         with mig_engine.connect() as conn:
+            before_rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar()
             before_uploads = conn.execute(text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id}).scalar()
 
         monkeypatch.setenv("DATABASE_URL", MIGRATOR_URL or "")
@@ -462,7 +463,7 @@ def test_sf_f01a_refused_downgrade_with_accepted_upload_leaves_state_unchanged(m
         with mig_engine.connect() as conn:
             rev = conn.execute(text("SELECT version_num FROM public.alembic_version")).scalar()
             after_uploads = conn.execute(text("SELECT count(*) FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id}).scalar()
-        assert rev == "20261214_0010"
+        assert rev == before_rev
         assert after_uploads == before_uploads
         assert _capture_full_security_catalogue(mig_engine) == before_cat
     finally:
