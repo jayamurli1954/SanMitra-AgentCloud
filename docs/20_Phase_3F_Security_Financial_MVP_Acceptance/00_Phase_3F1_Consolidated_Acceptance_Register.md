@@ -66,3 +66,22 @@ See [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](15_Phase_3F3_Final_Brows
   - `BA-P03` — Export integrity (`BA-F04`, `BA-F08`, `FE-P02`)
   - `BA-P04` — Disconnect & resource lifecycle (`BA-F07`, `WR-D02`)
   - `BA-P05` — Remaining customer acceptance (`BA-F05`, `BA-F06`)
+
+
+## Phase 3F.4.1 Operational Readiness Planning Package
+
+- Branch: `phase3f/production-operational-readiness` (docs-only draft PR, unmerged; zero external provisioning, zero expenditure).
+- Documents: `16_Phase_3F4_Production_Deployment_Architecture.md`, `17_Phase_3F4_Authentication_and_Identity_Acceptance_Plan.md`, `18_Phase_3F4_Data_Residency_Retention_and_Privacy.md`, `19_Phase_3F4_Backup_Recovery_and_Operational_Security.md`, `20_Phase_3F4_Infrastructure_Cost_and_Founder_Decisions.md`, `21_Phase_3F4_Residual_Gate_Execution_Register.md`.
+- Local `pg_dump` drill empirically confirmed `FORCE RLS` blocks plain `pg_dump` under `agentcloud_migrator` (`agent_entitlements`).
+
+
+### Phase 3F.4.1 Corrections (`OP-R01`–`OP-R09`)
+
+- Added deliverables `22`–`25` (`22_Phase_3F4_Managed_PostgreSQL_Compatibility_Assessment.md`, `23_Phase_3F4_Local_Backup_Restore_Acceptance_Report.md`, `24_Phase_3F4_Parser_Resource_and_Hosting_Capacity_Report.md`, `25_Phase_3F4_Operational_Readiness_Correction_Matrix.md`).
+- Updated `16`, `18`, `19`, `20`, and `21` with verified findings: Render has **no India region** (`singapore` processing residency), `MAX_CONCURRENT_PARSES = 2` is **hardcoded**, `sslmode=verify-full` required, `pg_dump --schema-only` succeeded (`208,338 B`, `0 CREATE ROLE`) while full data restore remains blocked pending superuser/managed backup, and `OP-R08` zero silent downgrades confirmed.
+
+- **Existing SanMitra Infrastructure Reuse Assessment (`26`–`28`):** Read-only audit of `D:\sanmitra_unified-Next` confirmed `sanmitra-unified-next-staging-sg` (`plan: starter`, `512 MB`, `region: singapore`, `fastapi 0.109.1`, `SQLAlchemy 2.0.25`, `HS256` JWT) is **incompatible** for same-service mounting (`Option A`). Recommended **Option B** (separate AgentCloud service in existing Render account).
+
+- **Confirmed Founder Decision — OCI Mumbai (`29`–`32`, 15 December 2026):** `OPS-D01` confirmed as **OCI Mumbai (`ap-mumbai-1`, existing `VM.Standard.E2.1.Micro`, `1 GB`, `Ubuntu 22.04`, Always Free)**. Deliverables: `29_Phase_3F4_OCI_Deployment_Architecture_and_Decision_Record.md`, `30_Phase_3F4_OCI_Secure_Deployment_Runbook.md`, `31_Phase_3F4_OCI_Capacity_and_Staging_Acceptance_Plan.md`, `32_Phase_3F4_OCI_Cost_Quota_and_Operational_Risk_Assessment.md`. All mandatory security/financial/operational gates remain open.
+
+- **Phase 3F.4.2A Pre-Flight Update (15 December 2026):** Closed both Founder confirmations (Always Free Tier, not PAYG; `instance-20260729-1637` exclusively available for AgentCloud). Stopped cleanly prior to VM start because `oci` CLI is not installed and the original SSH private key was not found locally (`33`, `34`).

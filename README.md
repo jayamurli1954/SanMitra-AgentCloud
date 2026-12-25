@@ -72,3 +72,18 @@ The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://git
 
 - `BA-GAP-01` (client-side `5 MiB` workbook guard), `BA-GAP-02` (accessible mobile drawer `aria-expanded`/`aria-controls`/`Escape` focus return), and `BA-GAP-03` (`360px` mobile horizontal overflow fix across Receivables/Payables/Liquidity/History/Brief) are all fixed and verified in a real browser (`19` screenshots archived).
 - Residual browser acceptance gates **`BA-P01`–`BA-P05`** remain explicitly open in [`15_Phase_3F3_Final_Browser_Acceptance_Matrix.md`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/15_Phase_3F3_Final_Browser_Acceptance_Matrix.md).
+
+
+## Phase 3F.4.1 — Production Operational Readiness Planning (Draft PR, Unmerged)
+
+- Docs-only planning package under [`docs/20_Phase_3F_Security_Financial_MVP_Acceptance/`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/) (`16`–`21`).
+- Covers hosting evaluation (`Supabase`, `Render`, `Vercel`, `Hostinger India KVM`, `Resend`/`Brevo`), live Supabase Auth acceptance plan, India residency & DPDP planning, retention options, local `pg_dump` `FORCE RLS` finding, operational security controls, cost scenarios (staging to 100 businesses), Founder decision register (`OPS-D01`–`OPS-D08`), and reconciled residual gate register.
+- **No external services provisioned. Additional expenditure: `₹0 / $0`.**
+
+- **Phase 3F.4.1 Corrections (`OP-R01`–`OP-R09`):** Added [`22`–`25`](docs/20_Phase_3F_Security_Financial_MVP_Acceptance/25_Phase_3F4_Operational_Readiness_Correction_Matrix.md) on draft **PR #33** (unmerged): Supabase migration/backup matrix, local schema-only dump & `FORCE RLS` block report, hardcoded `MAX_CONCURRENT_PARSES = 2` + Windows RSS measurements (`~304 MB` floor → `2 GB+` pilot floor), Render `singapore` processing residency note, `sslmode=verify-full`, upfront vs renewal cost comparison, and reconciled residual gates.
+
+- **Existing SanMitra Infrastructure Reuse (`26`–`28`):** Added read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33**. Same-service Render reuse (`Option A`) is blocked by `512 MB` Starter RAM, `fastapi 0.109.1`/`SQLAlchemy 2.0.25` conflicts, and `HS256` auth mismatch. Recommended **Option B** (separate AgentCloud service in existing Render account, preserving independent repo, DB, auth, and entitlements).
+
+- **Confirmed Hosting Platform (`OPS-D01`):** **OCI Mumbai (`ap-mumbai-1`, existing `VM.Standard.E2.1.Micro`, Always Free)** — Python 3.11 `venv` + `systemd` + **Caddy** (same-origin React SPA + FastAPI). Supersedes Render Standard proposal (`29`–`32`). Existing SanMitra Render apps untouched. Staging target: `₹0/mo`; pilot est. `~$25–$27/mo` pre-tax (Supabase Pro).
+
+- **Phase 3F.4.2A Status (`33`, `34`):** Both Founder confirmations closed (Always Free Tier, dedicated VM). Stopped cleanly prior to VM start pending location/recovery of the original OCI SSH private key (no password/root SSH, no replacement key generated without approval).

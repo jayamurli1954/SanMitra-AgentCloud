@@ -64,3 +64,18 @@ See [`docs/08_Implementation/00_Phase_3A_Architecture_and_Scope.md`](docs/08_Imp
 - `BA-GAP-01`–`BA-GAP-03` fixed and verified (`10/10` frontend tests, real browser screenshots `17`–`19`).
 - Residual gates **`BA-P01`–`BA-P05`** explicitly retained alongside `SF-P01`–`SF-P04` and existing Phase 3F gates.
 - Authorized next stage after PR #32 merge: **Phase 3F.4.1** operational readiness planning (docs-only, zero external provisioning, zero expenditure).
+
+
+## Phase 3F.4.1 — Production Operational Readiness Planning
+
+- **Branch:** `phase3f/production-operational-readiness` (branched from merged PR #32 `cb776407dc5de0f6f726fe210751a46aa031235a`).
+- **Deliverables:** Documents `16`–`21` in `docs/20_Phase_3F_Security_Financial_MVP_Acceptance/`.
+- **Stop Gate:** Leave Phase 3F.4.1 PR open/draft/unmerged. Do not provision external services or spend money without explicit Founder authorization of `OPS-D01`–`OPS-D08`.
+
+- **Corrections (`OP-R01`–`OP-R09`):** Added documents `22`–`25` and updated `16`, `18`–`21` on draft **PR #33** (unmerged). All provisional Founder decisions (`OPS-D01`–`OPS-D08`) remain **proposed** pending Hostinger hPanel plan verification and explicit Founder approval.
+
+- **Existing SanMitra Ecosystem Reuse (`26`–`28`):** Completed read-only audit of `D:\sanmitra_unified-Next` & `D:\SSDV` on draft **PR #33** (unmerged). Recommends **Option B** (separate AgentCloud service in existing Render account). Zero modifications to reference repos, Render, DNS, or external services.
+
+- **Confirmed `OPS-D01` (`29`–`32`):** OCI Mumbai (`instance-20260729-1637`, `VM.Standard.E2.1.Micro`) selected as primary AgentCloud host; `PR #33` remains **draft and unmerged**. Do not start VM, modify VCN/DNS, convert to PAYG, or provision Supabase until Phase 3F.4.2 authorization.
+
+- **Phase 3F.4.2A (`33`, `34`):** Stopped cleanly per Section 4 & 11 stop conditions (original OCI SSH private key & `oci` CLI not present on workstation). PR #33 remains draft and unmerged awaiting key location/recovery approval.
