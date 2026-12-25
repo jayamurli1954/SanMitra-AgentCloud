@@ -2,7 +2,7 @@
 
 SanMitra AgentCloud is an independent commercial product. The first product is the CFO Agent with an integrated Business Brief. It is intended to give small and medium businesses traceable financial decision support while they retain their accounting systems.
 
-Current checkpoint (17 December 2026): PR #32 merged at `cb776407`. Governance and Track B1 only are authorized. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
+Current checkpoint (25 December 2026): PRs `#35`–`#49` (Phase R2 Slices 1–12 plus PR `#49` CI/security/correctness fixes) are merged into `main` at `9f2dda29` (`227` backend PostgreSQL RLS/unit tests and `11` frontend unit tests passing). Production readiness, live Supabase Auth, draft PR `#33`, and independent Founder/accountant sign-offs (`SF-P04`, `FI-P03`, `C-06`) remain open. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
 
 ## Historical phase records
 

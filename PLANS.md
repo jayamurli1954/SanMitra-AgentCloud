@@ -1,6 +1,6 @@
 # SanMitra AgentCloud Plans
 
-Current checkpoint (24 December 2026): PRs `#35`–`#43` (Phase R2 Slices 1–9, covering deterministic code slices for all 18 approved Virtual CFO responsibilities `CFO-01`–`CFO-18`) are merged into `main` at `7005c6d` (Alembic head `20261224_0012`, `13` `FORCE RLS` tables, `126/126` CI & security checks green including Trivy, CodeQL, Semgrep, and live PostgreSQL 16). Production readiness, staging/B4 gates, draft PR `#33`, and independent Founder/accountant sign-offs (`SF-P04`, `FI-P03`, `C-06`) remain open.
+Current checkpoint (25 December 2026): PRs `#35`–`#49` (Phase R2 Slices 1–12 covering `CFO-01`–`CFO-18`, financial statements, `SnapshotSchemaV1`, What-If Runway Simulator, and PR `#49` CI/security/correctness fixes) are merged into `main` at `9f2dda29` (Alembic head `20261224_0012`, `13` `FORCE RLS` tables, `227/227` backend tests and `11/11` frontend tests passing, plus CodeQL/Trivy/Semgrep green). Production readiness, staging/B4 gates, live Supabase Auth, draft PR `#33`, and independent Founder/accountant sign-offs (`SF-P04`, `FI-P03`, `C-06`) remain open.
 
 Previous checkpoint (17 December 2026): PR #32 merged at `cb776407`. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
 

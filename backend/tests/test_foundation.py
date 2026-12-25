@@ -126,3 +126,40 @@ def test_partial_response_failure_is_not_marked_complete(caplog) -> None:
         "route_template": "/api/reports/{report_id}",
         "error_category": "RuntimeError",
     }
+
+
+def test_security_headers_middleware_defaults() -> None:
+    from app.main import SecurityHeadersMiddleware
+
+    application = FastAPI()
+    application.add_middleware(SafeErrorMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware)
+
+    @application.get("/api/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @application.get("/api/v1/secret")
+    async def secret() -> dict[str, str]:
+        return {"ok": "yes"}
+
+    @application.get("/api/v1/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    client = TestClient(application)
+    r_health = client.get("/api/health")
+    assert r_health.headers["x-content-type-options"] == "nosniff"
+    assert r_health.headers["x-frame-options"] == "DENY"
+    assert r_health.headers["referrer-policy"] == "no-referrer"
+    assert "cache-control" not in r_health.headers
+
+    r_secret = client.get("/api/v1/secret")
+    assert r_secret.headers["x-content-type-options"] == "nosniff"
+    assert r_secret.headers["cache-control"] == "private, no-store"
+    assert r_secret.headers["pragma"] == "no-cache"
+
+    r_boom = client.get("/api/v1/boom")
+    assert r_boom.status_code == 500
+    assert r_boom.headers["x-content-type-options"] == "nosniff"
+    assert r_boom.headers["cache-control"] == "private, no-store"
