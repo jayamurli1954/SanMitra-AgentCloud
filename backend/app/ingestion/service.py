@@ -240,25 +240,33 @@ def list_financial_upload_items(
     if exists is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Financial upload not found.")
 
-    where_side = "AND side = :side" if side else ""
-    params: dict = {"uid": upload_id, "wid": workspace_id, "lim": limit, "off": offset}
-    if side:
-        params["side"] = side
+    params: dict = {
+        "uid": upload_id,
+        "wid": workspace_id,
+        "side": side or None,
+        "lim": limit,
+        "off": offset,
+    }
 
     total = int(
         session.execute(
-            text(f"SELECT count(*) FROM public.financial_snapshot_items WHERE upload_id = :uid AND workspace_id = :wid {where_side}"),
+            text(
+                "SELECT count(*) FROM public.financial_snapshot_items "
+                "WHERE upload_id = :uid AND workspace_id = :wid "
+                "AND (CAST(:side AS text) IS NULL OR side = CAST(:side AS text))"
+            ),
             params,
         ).scalar()
         or 0
     )
     rows = session.execute(
         text(
-            f"""
+            """
             SELECT id, side, party, bill_no, bill_date, due_date, due_date_status,
                    pending_amount, original_amount, paid_amount, source_sheet, source_row
               FROM public.financial_snapshot_items
-             WHERE upload_id = :uid AND workspace_id = :wid {where_side}
+             WHERE upload_id = :uid AND workspace_id = :wid
+               AND (CAST(:side AS text) IS NULL OR side = CAST(:side AS text))
              ORDER BY side ASC, source_row ASC
              LIMIT :lim OFFSET :off
             """

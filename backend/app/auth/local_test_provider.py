@@ -46,6 +46,8 @@ class LocalTestAuthProvider:
         self.audience = audience
         self._keys: dict[str, ec.EllipticCurvePrivateKey] = {}
         self._active_kid = f"local-test-{uuid.uuid4().hex[:8]}"
+        # ES256 (RFC 7518) requires P-256 (SECP256R1); dev/test-only provider.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         self._keys[self._active_kid] = ec.generate_private_key(ec.SECP256R1())
         self._users: dict[str, VerifiedUserState] = {}
         self.revoked_calls: list[tuple[str, str]] = []
@@ -79,6 +81,8 @@ class LocalTestAuthProvider:
     def rotate_signing_key(self) -> str:
         """Generate a new ephemeral ES256 keypair in memory while keeping prior keys for grace period."""
         new_kid = f"local-test-{uuid.uuid4().hex[:8]}"
+        # ES256 (RFC 7518) requires P-256 (SECP256R1); dev/test-only provider.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         self._keys[new_kid] = ec.generate_private_key(ec.SECP256R1())
         self._active_kid = new_kid
         return new_kid
