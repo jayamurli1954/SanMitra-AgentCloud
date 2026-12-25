@@ -33,6 +33,7 @@ jobs:
 
       - name: Run Semgrep scan
         run: |
+          set +e
           semgrep scan \
             --config p/python \
             --config p/javascript \
@@ -53,6 +54,23 @@ jobs:
             --exclude logs \
             --exclude tmp \
             .
+          RC=$?
+          set -e
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("semgrep-results.sarif")
+          if p.is_file():
+              data = json.loads(p.read_text(encoding="utf-8"))
+              for run in data.get("runs", []):
+                  for res in run.get("results", []):
+                      loc = (res.get("locations") or [{}])[0].get("physicalLocation", {})
+                      uri = loc.get("artifactLocation", {}).get("uri", "?")
+                      line = loc.get("region", {}).get("startLine", "?")
+                      col = loc.get("region", {}).get("startColumn", "?")
+                      msg = (res.get("message", {}).get("text") or "").replace("\n", " ").strip()
+                      print(f"SEMGREP [{res.get('level', 'warning')}] {res.get('ruleId', '?')} @ {uri}:{line}:{col} :: {msg}")
+          PY
+          exit "$RC"
 
       - name: Upload Semgrep scan results
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
