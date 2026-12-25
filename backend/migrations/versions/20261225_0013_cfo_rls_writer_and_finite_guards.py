@@ -81,8 +81,14 @@ def upgrade() -> None:
         "TO agentcloud_app"
     )
     op.execute(
+        "GRANT CREATE ON SCHEMA public TO agentcloud_security_definer"
+    )
+    op.execute(
         "ALTER FUNCTION public.is_active_entitled_cfo_writer(uuid) "
         "OWNER TO agentcloud_security_definer"
+    )
+    op.execute(
+        "REVOKE CREATE ON SCHEMA public FROM agentcloud_security_definer"
     )
 
     for tbl in _INSERT_TABLES:
