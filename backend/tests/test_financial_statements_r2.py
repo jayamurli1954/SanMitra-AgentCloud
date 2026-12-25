@@ -70,3 +70,43 @@ def test_unmapped_account_type_withholds_statements() -> None:
 def test_negative_debit_rejected() -> None:
     with pytest.raises(ValueError, match="non-negative"):
         compute_financial_statements([StatementAccountLine("1001", "Cash", "asset", "cash", Decimal("-10"), Decimal("0"))])
+
+
+def test_workbook_security_error_str_returns_message() -> None:
+    from app.ingestion.workbook_security import WorkbookSecurityError
+
+    err = WorkbookSecurityError("INVALID_FILE_SIGNATURE", "File signature does not match a valid .xlsx workbook.")
+    assert str(err) == "File signature does not match a valid .xlsx workbook."
+
+
+def test_row_cell_and_cell_str_handle_short_rows_and_limits() -> None:
+    from app.cfo.financial_statements import _cell_str, _row_cell
+
+    short_row = ("1001", "Cash", "asset")
+    assert _row_cell(short_row, 4) is None
+    assert _cell_str(short_row, 5, field_name="subtype", max_len=60) == ""
+    with pytest.raises(ValueError, match="character limit"):
+        _cell_str(("x" * 41,), 0, field_name="account code", max_len=40)
+
+
+def test_cfo_planning_has_single_simulate_route() -> None:
+    from app.api.v1.cfo_planning import router as planning_router
+
+    simulate_routes = [
+        r for r in planning_router.routes if getattr(r, "path", "").endswith("/simulate") and "POST" in getattr(r, "methods", set())
+    ]
+    assert len(simulate_routes) == 1
+
+
+def test_financial_statements_upload_uses_isolated_parser_and_execution_roles() -> None:
+    import inspect
+    from app.api.v1 import cfo_diagnostics
+    from app.entitlements.service import EXECUTION_ALLOWED_ROLES
+
+    src = inspect.getsource(cfo_diagnostics.post_financial_statements_upload)
+    assert "parse_trial_balance_isolated" in src
+    assert "anyio.to_thread.run_sync" in src
+    assert "EXECUTION_ALLOWED_ROLES" in src
+    assert "load_workbook" not in inspect.getsource(cfo_diagnostics)
+    assert "viewer" not in EXECUTION_ALLOWED_ROLES
+

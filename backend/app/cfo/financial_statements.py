@@ -228,3 +228,113 @@ def compute_financial_statements(
             "Management accounts only; statutory presentation, tax adjustments, and audit assurance require qualified human review (A4)."
         ),
     }
+
+
+MAX_TRIAL_BALANCE_LINES = 2000
+
+
+def _row_cell(row: tuple[Any, ...], idx: int | None) -> Any:
+    if idx is None or idx < 0 or idx >= len(row):
+        return None
+    return row[idx]
+
+
+def _cell_str(row: tuple[Any, ...], idx: int | None, *, field_name: str, max_len: int) -> str:
+    val = _row_cell(row, idx)
+    if val is None:
+        return ""
+    text = str(val).strip()
+    if len(text) > max_len:
+        raise ValueError(f"{field_name} exceeds the {max_len}-character limit.")
+    return text
+
+
+def parse_trial_balance_workbook(content: bytes, *, filename: str) -> dict[str, Any]:
+    """Validate and parse a TrialBalance .xlsx workbook into deterministic financial statements."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from app.cfo.planning_performance import parse_optional_decimal
+    from app.ingestion.workbook_security import MAX_CELL_LENGTH, validate_xlsx_bytes
+
+    validate_xlsx_bytes(content, filename=filename)
+    wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    try:
+        tb_sheet = next(
+            (s for s in wb.sheetnames if s.strip().lower().replace(" ", "") == "trialbalance"),
+            None,
+        )
+        if tb_sheet is None:
+            raise ValueError("Workbook does not contain a 'TrialBalance' sheet.")
+
+        company_name = "Entity"
+        as_of_date = None
+        sum_sheet = next((s for s in wb.sheetnames if s.strip().lower() == "summary"), None)
+        if sum_sheet:
+            for row in wb[sum_sheet].iter_rows(max_row=25, max_col=2, values_only=True):
+                if not row or row[0] is None:
+                    continue
+                k = str(row[0]).strip().lower()
+                v = str(row[1]).strip() if len(row) > 1 and row[1] is not None else ""
+                if len(v) > MAX_CELL_LENGTH:
+                    raise ValueError(f"Summary field '{k}' exceeds the {MAX_CELL_LENGTH}-character limit.")
+                if k == "company name" and v:
+                    company_name = v[:160]
+                elif k == "as of date" and v:
+                    as_of_date = v[:32]
+
+        ws = wb[tb_sheet]
+        rows_iter = ws.iter_rows(values_only=True)
+        raw_hdr = next(rows_iter, None) or ()
+        hdr = [str(c).strip().lower() if c is not None else "" for c in raw_hdr]
+        col_idx = {h: i for i, h in enumerate(hdr)}
+        required_cols = ("account code", "account name", "account type", "debit", "credit")
+        if not all(c in col_idx for c in required_cols):
+            raise ValueError(
+                "TrialBalance sheet must include columns: Account Code, Account Name, Account Type, Debit, Credit."
+            )
+
+        lines: list[StatementAccountLine] = []
+        sub_i = col_idx.get("subtype")
+        code_i = col_idx["account code"]
+        name_i = col_idx["account name"]
+        type_i = col_idx["account type"]
+        debit_i = col_idx["debit"]
+        credit_i = col_idx["credit"]
+
+        for r_idx, row in enumerate(rows_iter, start=2):
+            if not row or all(c is None or str(c).strip() == "" for c in row):
+                continue
+            if len(lines) >= MAX_TRIAL_BALANCE_LINES:
+                raise ValueError(
+                    f"TrialBalance sheet exceeds the maximum of {MAX_TRIAL_BALANCE_LINES} account lines."
+                )
+            code = _cell_str(row, code_i, field_name=f"TrialBalance row {r_idx} account code", max_len=40)
+            name = _cell_str(row, name_i, field_name=f"TrialBalance row {r_idx} account name", max_len=160)
+            atype = _cell_str(row, type_i, field_name=f"TrialBalance row {r_idx} account type", max_len=40)
+            sub = _cell_str(row, sub_i, field_name=f"TrialBalance row {r_idx} subtype", max_len=60)
+            raw_debit = _row_cell(row, debit_i)
+            raw_credit = _row_cell(row, credit_i)
+            d_val = parse_optional_decimal(
+                str(raw_debit) if raw_debit is not None else "0",
+                field_name=f"TrialBalance row {r_idx} debit",
+            )
+            c_val = parse_optional_decimal(
+                str(raw_credit) if raw_credit is not None else "0",
+                field_name=f"TrialBalance row {r_idx} credit",
+            )
+            lines.append(
+                StatementAccountLine(
+                    account_code=code,
+                    account_name=name,
+                    account_type=atype,
+                    subtype=sub,
+                    debit=d_val if d_val is not None else _ZERO,
+                    credit=c_val if c_val is not None else _ZERO,
+                )
+            )
+    finally:
+        wb.close()
+
+    return compute_financial_statements(lines, company_name=company_name, as_of_date=as_of_date)

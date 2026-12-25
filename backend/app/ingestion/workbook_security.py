@@ -54,6 +54,9 @@ class WorkbookSecurityError(Exception):
     code: str
     message: str
 
+    def __str__(self) -> str:
+        return self.message
+
 
 def sanitize_filename(raw_name: str | None) -> str:
     if not raw_name:

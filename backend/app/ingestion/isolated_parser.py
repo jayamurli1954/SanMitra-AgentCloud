@@ -71,17 +71,32 @@ def _cleanup_process(proc: multiprocessing.process.BaseProcess) -> bool:
     return stopped
 
 
-def parse_workbook_isolated(
+def _tb_subprocess_worker(
     content: bytes,
-    *,
     filename: str,
-    timeout_seconds: float = PARSE_TIMEOUT_SECONDS,
-    _test_delay_seconds: float = 0.0,
-) -> ParseResult:
-    """
-    Parse a workbook in an isolated subprocess with hard deadline enforcement and bounded concurrency.
-    Raises HTTP 503 if concurrent parse capacity is exhausted, HTTP 408 on hard timeout.
-    """
+    result_queue: Any,
+) -> None:
+    """Pure worker executed inside an isolated spawned subprocess for TrialBalance statements."""
+    from app.cfo.financial_statements import parse_trial_balance_workbook
+    from app.ingestion.workbook_security import WorkbookSecurityError
+
+    try:
+        payload = parse_trial_balance_workbook(content, filename=filename)
+        result_queue.put(("ok", payload))
+    except (WorkbookSecurityError, ValueError) as exc:
+        result_queue.put(("validation_error", str(exc)))
+    except Exception as exc:  # pragma: no cover - defensive safe boundary
+        result_queue.put(("error", type(exc).__name__))
+
+
+def _run_isolated(
+    worker: Any,
+    args_prefix: tuple[Any, ...],
+    *,
+    args_suffix: tuple[Any, ...] = (),
+    timeout_seconds: float,
+) -> tuple[str, Any]:
+    """Run a worker callable in a spawned subprocess with bounded concurrency and hard deadline."""
     acquired = _PARSE_SEMAPHORE.acquire(blocking=True, timeout=_ACQUIRE_TIMEOUT_SECONDS)
     if not acquired:
         raise HTTPException(
@@ -92,8 +107,8 @@ def parse_workbook_isolated(
     ctx = multiprocessing.get_context("spawn")
     res_queue = ctx.Queue(maxsize=1)
     proc = ctx.Process(
-        target=_subprocess_worker,
-        args=(content, filename, res_queue, _test_delay_seconds),
+        target=worker,
+        args=(*args_prefix, res_queue, *args_suffix),
         daemon=True,
     )
     try:
@@ -113,7 +128,6 @@ def parse_workbook_isolated(
             except queue.Empty:
                 if not proc.is_alive():
                     # FI-P01-R01: Race condition fix - process died but may have one last result in queue.
-                    # Try non-blocking get to drain any final result before concluding failure.
                     try:
                         kind, payload = res_queue.get_nowait()
                         break
@@ -124,28 +138,7 @@ def parse_workbook_isolated(
                         ) from None
 
         proc.join(timeout=1.0)
-        if kind != "ok":
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Workbook could not be safely parsed.",
-            )
-        issues = [
-            ParseIssue(
-                severity=i["severity"],
-                code=i["code"],
-                message=i["message"],
-                source_sheet=i.get("source_sheet"),
-                source_row=i.get("source_row"),
-                field_name=i.get("field_name"),
-            )
-            for i in payload["issues"]
-        ]
-        return ParseResult(
-            status=payload["status"],
-            summary=payload["summary"],
-            items=payload["items"],
-            issues=issues,
-        )
+        return kind, payload
     finally:
         _cleanup_process(proc)
         try:
@@ -154,3 +147,69 @@ def parse_workbook_isolated(
         except (OSError, ValueError):
             pass
         _PARSE_SEMAPHORE.release()
+
+
+def parse_workbook_isolated(
+    content: bytes,
+    *,
+    filename: str,
+    timeout_seconds: float = PARSE_TIMEOUT_SECONDS,
+    _test_delay_seconds: float = 0.0,
+) -> ParseResult:
+    """
+    Parse a workbook in an isolated subprocess with hard deadline enforcement and bounded concurrency.
+    Raises HTTP 503 if concurrent parse capacity is exhausted, HTTP 408 on hard timeout.
+    """
+    kind, payload = _run_isolated(
+        _subprocess_worker,
+        (content, filename),
+        args_suffix=(_test_delay_seconds,),
+        timeout_seconds=timeout_seconds,
+    )
+    if kind != "ok":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Workbook could not be safely parsed.",
+        )
+    issues = [
+        ParseIssue(
+            severity=i["severity"],
+            code=i["code"],
+            message=i["message"],
+            source_sheet=i.get("source_sheet"),
+            source_row=i.get("source_row"),
+            field_name=i.get("field_name"),
+        )
+        for i in payload["issues"]
+    ]
+    return ParseResult(
+        status=payload["status"],
+        summary=payload["summary"],
+        items=payload["items"],
+        issues=issues,
+    )
+
+
+def parse_trial_balance_isolated(
+    content: bytes,
+    *,
+    filename: str,
+    timeout_seconds: float = PARSE_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Parse a TrialBalance workbook in an isolated subprocess with bounded concurrency and deadline."""
+    kind, payload = _run_isolated(
+        _tb_subprocess_worker,
+        (content, filename),
+        timeout_seconds=timeout_seconds,
+    )
+    if kind == "validation_error":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(payload) or "Workbook failed validation.",
+        )
+    if kind != "ok":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Workbook could not be safely parsed.",
+        )
+    return payload

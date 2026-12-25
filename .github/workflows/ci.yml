@@ -69,8 +69,17 @@ jobs:
           python -m alembic upgrade head
           # Run core auth tests first, then full suite with skip detection
           CI=true python -m pytest tests/test_auth_jwt.py tests/test_auth_provider.py tests/test_auth_environment.py tests/test_auth_sync.py tests/test_auth_sessions_rls.py tests/test_auth_e2e_audit_rls.py tests/test_auth_security_acceptance_3b2f.py -v -rs
-          # Run all tests and fail if any test is skipped (CI=true ensures proper DB config)
-          CI_SKIPPED=$(CI=true python -m pytest tests -rs --tb=no 2>&1 | grep -c "SKIPPED [" || true)
+          # Run full suite, preserving pytest exit code and failing if any test is skipped
+          set +e
+          CI_OUT=$(CI=true python -m pytest tests -rs --tb=short 2>&1)
+          CI_RC=$?
+          set -e
+          printf '%s\n' "$CI_OUT"
+          if [ "$CI_RC" -ne 0 ]; then
+            echo "ERROR: pytest failed with exit code $CI_RC"
+            exit "$CI_RC"
+          fi
+          CI_SKIPPED=$(printf '%s\n' "$CI_OUT" | grep -c "SKIPPED \[" || true)
           if [ "$CI_SKIPPED" -gt 0 ]; then
             echo "ERROR: $CI_SKIPPED tests were skipped in CI - this indicates missing database configuration!"
             exit 1
