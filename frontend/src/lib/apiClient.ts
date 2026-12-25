@@ -42,6 +42,7 @@ import type {
 } from "../types";
 import {
   assertReportIdentity,
+  expectRecordWithKeys,
   parseBusinessBriefResponse,
   parseCfoIntelligence,
   parseMemberListResponse,
@@ -275,12 +276,17 @@ export async function syncWarningsAndActions(
   token: string,
   workspaceId: string,
   uploadId: string,
+  signal?: AbortSignal,
 ): Promise<CfoSyncResult> {
   const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/sync-warnings-actions`,
-    { method: "POST", token },
+    { method: "POST", token, signal },
   );
-  return res.data as CfoSyncResult;
+  return expectRecordWithKeys<CfoSyncResult>(
+    res.data,
+    ["upload_id", "warnings_created", "warnings_total_in_snapshot", "actions_created", "actions_total_in_snapshot"],
+    "syncWarningsAndActions",
+  );
 }
 
 export async function fetchWarnings(
@@ -289,19 +295,21 @@ export async function fetchWarnings(
   signal?: AbortSignal,
 ): Promise<CfoWarningListResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/warnings`, { token, signal });
-  return res.data as CfoWarningListResponse;
+  return expectRecordWithKeys<CfoWarningListResponse>(res.data, ["warnings", "total"], "fetchWarnings");
 }
 
 export async function acknowledgeWarning(
   token: string,
   workspaceId: string,
   warningId: string,
+  signal?: AbortSignal,
 ): Promise<CfoWarningSignal> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/warnings/${warningId}/acknowledge`, {
     method: "POST",
     token,
+    signal,
   });
-  return res.data as CfoWarningSignal;
+  return expectRecordWithKeys<CfoWarningSignal>(res.data, ["id", "workspace_id", "signal_code", "status"], "acknowledgeWarning");
 }
 
 export async function fetchActions(
@@ -310,7 +318,7 @@ export async function fetchActions(
   signal?: AbortSignal,
 ): Promise<CfoActionListResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions`, { token, signal });
-  return res.data as CfoActionListResponse;
+  return expectRecordWithKeys<CfoActionListResponse>(res.data, ["actions", "summary", "evaluation_date"], "fetchActions");
 }
 
 export async function decideActionRecommendation(
@@ -319,14 +327,20 @@ export async function decideActionRecommendation(
   actionId: string,
   recommendationState: CfoManagementAction["recommendation_state"],
   reason: string,
+  signal?: AbortSignal,
 ): Promise<CfoManagementAction> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions/${actionId}/decision`, {
     method: "PATCH",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ recommendation_state: recommendationState, reason }),
+    signal,
   });
-  return res.data as CfoManagementAction;
+  return expectRecordWithKeys<CfoManagementAction>(
+    res.data,
+    ["id", "workspace_id", "recommendation_state", "task_state"],
+    "decideActionRecommendation",
+  );
 }
 
 export async function transitionActionTask(
@@ -336,14 +350,20 @@ export async function transitionActionTask(
   taskState: CfoManagementAction["task_state"],
   reason: string,
   extra?: { owner_user_id?: string; evidence_reference?: string },
+  signal?: AbortSignal,
 ): Promise<CfoManagementAction> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/actions/${actionId}/transition`, {
     method: "PATCH",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ task_state: taskState, reason, ...extra }),
+    signal,
   });
-  return res.data as CfoManagementAction;
+  return expectRecordWithKeys<CfoManagementAction>(
+    res.data,
+    ["id", "workspace_id", "recommendation_state", "task_state"],
+    "transitionActionTask",
+  );
 }
 
 export async function fetchTreasuryWorkingCapital(
@@ -358,6 +378,7 @@ export async function fetchTreasuryWorkingCapital(
     annual_cogs?: string;
     inventory_value?: string;
   },
+  signal?: AbortSignal,
 ): Promise<TreasuryWorkingCapitalResponse> {
   const qs = new URLSearchParams();
   if (params?.minimum_cash_buffer) qs.set("minimum_cash_buffer", params.minimum_cash_buffer);
@@ -369,9 +390,13 @@ export async function fetchTreasuryWorkingCapital(
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/treasury-working-capital${suffix}`,
-    { token },
+    { token, signal },
   );
-  return res.data as TreasuryWorkingCapitalResponse;
+  return expectRecordWithKeys<TreasuryWorkingCapitalResponse>(
+    res.data,
+    ["lineage", "treasury_cfo04", "working_capital_cfo05"],
+    "fetchTreasuryWorkingCapital",
+  );
 }
 
 export async function calculateBudgetVariance(
@@ -384,28 +409,40 @@ export async function calculateBudgetVariance(
     actual_amount: string;
     remaining_forecast_amount?: string;
   }>,
+  signal?: AbortSignal,
 ): Promise<BudgetVarianceResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/planning/variance`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", lines }),
+    signal,
   });
-  return res.data as BudgetVarianceResponse;
+  return expectRecordWithKeys<BudgetVarianceResponse>(
+    res.data,
+    ["engine_version", "currency", "lines", "summary", "disclosure"],
+    "calculateBudgetVariance",
+  );
 }
 
 export async function calculatePerformanceKpis(
   token: string,
   workspaceId: string,
   inputs: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ): Promise<PerformanceKpiResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/performance/kpis`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as PerformanceKpiResponse;
+  return expectRecordWithKeys<PerformanceKpiResponse>(
+    res.data,
+    ["engine_version", "currency", "kpis", "disclosure"],
+    "calculatePerformanceKpis",
+  );
 }
 
 export async function calculateCvp(
@@ -417,14 +454,20 @@ export async function calculateCvp(
     fixed_costs: string;
     units_sold?: string;
   },
+  signal?: AbortSignal,
 ): Promise<CvpAnalysisResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/cost/cvp`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as CvpAnalysisResponse;
+  return expectRecordWithKeys<CvpAnalysisResponse>(
+    res.data,
+    ["engine_version", "currency", "unit_economics", "break_even", "actual_volume_summary", "disclosure"],
+    "calculateCvp",
+  );
 }
 
 export async function calculateMakeOrBuy(
@@ -439,14 +482,20 @@ export async function calculateMakeOrBuy(
     buy_fixed_setup_cost?: string;
     avoidable_fixed_cost?: string;
   },
+  signal?: AbortSignal,
 ): Promise<MakeOrBuyResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/strategy/make-or-buy`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as MakeOrBuyResponse;
+  return expectRecordWithKeys<MakeOrBuyResponse>(
+    res.data,
+    ["engine_version", "currency", "volume_units", "make_option", "buy_option", "comparison", "disclosure"],
+    "calculateMakeOrBuy",
+  );
 }
 
 export async function calculateCapexAppraisal(
@@ -458,70 +507,100 @@ export async function calculateCapexAppraisal(
     cash_flows: string[];
     terminal_net_cash?: string;
   },
+  signal?: AbortSignal,
 ): Promise<CapexAppraisalResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/capex/appraisal`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as CapexAppraisalResponse;
+  return expectRecordWithKeys<CapexAppraisalResponse>(
+    res.data,
+    ["engine_version", "currency", "inputs", "metrics", "schedule", "disclosure"],
+    "calculateCapexAppraisal",
+  );
 }
 
 export async function calculateCorpFinSummary(
   token: string,
   workspaceId: string,
   inputs: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ): Promise<CorpFinSummaryResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/corporate-finance/summary`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as CorpFinSummaryResponse;
+  return expectRecordWithKeys<CorpFinSummaryResponse>(
+    res.data,
+    ["engine_version", "currency", "debt_service", "wacc", "facility_headroom", "disclosure"],
+    "calculateCorpFinSummary",
+  );
 }
 
 export async function calculateConcentrationHhi(
   token: string,
   workspaceId: string,
   exposures: Array<{ counterparty: string; amount: string }>,
+  signal?: AbortSignal,
 ): Promise<ConcentrationHhiResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/risk/concentration-hhi`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", exposures }),
+    signal,
   });
-  return res.data as ConcentrationHhiResponse;
+  return expectRecordWithKeys<ConcentrationHhiResponse>(
+    res.data,
+    ["engine_version", "currency", "total_eligible_exposure", "hhi_unit", "hhi_10000", "shares"],
+    "calculateConcentrationHhi",
+  );
 }
 
 export async function calculateExpectedLoss(
   token: string,
   workspaceId: string,
   scenarios: Array<{ scenario: string; probability: string; loss_amount: string }>,
+  signal?: AbortSignal,
 ): Promise<ExpectedLossResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/risk/expected-loss`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", scenarios }),
+    signal,
   });
-  return res.data as ExpectedLossResponse;
+  return expectRecordWithKeys<ExpectedLossResponse>(
+    res.data,
+    ["engine_version", "currency", "expected_loss", "probability_sum", "available"],
+    "calculateExpectedLoss",
+  );
 }
 
 export async function calculateGrowthValue(
   token: string,
   workspaceId: string,
   inputs: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ): Promise<GrowthValueResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/growth/value`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as GrowthValueResponse;
+  return expectRecordWithKeys<GrowthValueResponse>(
+    res.data,
+    ["engine_version", "currency", "growth_metrics", "indicative_valuation", "disclosure"],
+    "calculateGrowthValue",
+  );
 }
 
 export async function fetchBoardPack(
@@ -529,13 +608,18 @@ export async function fetchBoardPack(
   workspaceId: string,
   uploadId: string,
   minimumCashBuffer?: string,
+  signal?: AbortSignal,
 ): Promise<BoardPackResponse> {
   const qs = minimumCashBuffer ? `?minimum_cash_buffer=${encodeURIComponent(minimumCashBuffer)}` : "";
   const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/uploads/${uploadId}/board-pack${qs}`,
-    { token },
+    { token, signal },
   );
-  return res.data as BoardPackResponse;
+  return expectRecordWithKeys<BoardPackResponse>(
+    res.data,
+    ["board_pack_version", "lineage", "executive_summary", "treasury_summary", "warnings_summary", "actions_summary", "compliance_summary", "markdown"],
+    "fetchBoardPack",
+  );
 }
 
 export async function fetchComplianceObligations(
@@ -547,7 +631,11 @@ export async function fetchComplianceObligations(
     token,
     signal,
   });
-  return res.data as ComplianceListResponse;
+  return expectRecordWithKeys<ComplianceListResponse>(
+    res.data,
+    ["obligations", "summary", "evaluation_date", "disclosure"],
+    "fetchComplianceObligations",
+  );
 }
 
 export async function createComplianceObligation(
@@ -561,14 +649,20 @@ export async function createComplianceObligation(
     due_date?: string;
     estimated_exposure_amount?: string;
   },
+  signal?: AbortSignal,
 ): Promise<ComplianceObligation> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/compliance/obligations`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
-  return res.data as ComplianceObligation;
+  return expectRecordWithKeys<ComplianceObligation>(
+    res.data,
+    ["id", "workspace_id", "category", "title", "status"],
+    "createComplianceObligation",
+  );
 }
 
 export async function updateComplianceObligation(
@@ -576,6 +670,7 @@ export async function updateComplianceObligation(
   workspaceId: string,
   obligationId: string,
   body: { status?: ComplianceStatus; evidence_reference?: string },
+  signal?: AbortSignal,
 ): Promise<ComplianceObligation> {
   const res = await requestJson(
     `/api/v1/workspaces/${workspaceId}/cfo/compliance/obligations/${obligationId}`,
@@ -584,23 +679,34 @@ export async function updateComplianceObligation(
       token,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     },
   );
-  return res.data as ComplianceObligation;
+  return expectRecordWithKeys<ComplianceObligation>(
+    res.data,
+    ["id", "workspace_id", "category", "title", "status"],
+    "updateComplianceObligation",
+  );
 }
 
 export async function calculateTransformationRoi(
   token: string,
   workspaceId: string,
   inputs: Record<string, string | undefined>,
+  signal?: AbortSignal,
 ): Promise<TransformationRoiResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/transformation/roi`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...inputs }),
+    signal,
   });
-  return res.data as TransformationRoiResponse;
+  return expectRecordWithKeys<TransformationRoiResponse>(
+    res.data,
+    ["engine_version", "currency", "close_cycle", "capacity_and_roi", "disclosure"],
+    "calculateTransformationRoi",
+  );
 }
 
 export async function calculatePartneringScorecard(
@@ -613,14 +719,20 @@ export async function calculatePartneringScorecard(
     target_value: string;
     actual_value: string;
   }>,
+  signal?: AbortSignal,
 ): Promise<PartneringScorecardResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/partnering/scorecard`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ metrics }),
+    signal,
   });
-  return res.data as PartneringScorecardResponse;
+  return expectRecordWithKeys<PartneringScorecardResponse>(
+    res.data,
+    ["engine_version", "metrics", "summary", "disclosure"],
+    "calculatePartneringScorecard",
+  );
 }
 
 export async function evaluateDiagnosticReadiness(
@@ -637,14 +749,20 @@ export async function evaluateDiagnosticReadiness(
       has_critical_blocker?: boolean;
     }>;
   },
+  signal?: AbortSignal,
 ): Promise<DiagnosticReadinessResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/diagnostics/readiness`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
-  return res.data as DiagnosticReadinessResponse;
+  return expectRecordWithKeys<DiagnosticReadinessResponse>(
+    res.data,
+    ["engine_version", "company_name", "diagnostic_depth", "overall_readiness", "counts", "datasets", "disclosure"],
+    "evaluateDiagnosticReadiness",
+  );
 }
 
 export async function checkTrialBalance(
@@ -657,14 +775,20 @@ export async function checkTrialBalance(
     credit: string;
     account_type?: string;
   }>,
+  signal?: AbortSignal,
 ): Promise<TrialBalanceCheckResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/trial-balance-check`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", lines }),
+    signal,
   });
-  return res.data as TrialBalanceCheckResponse;
+  return expectRecordWithKeys<TrialBalanceCheckResponse>(
+    res.data,
+    ["engine_version", "currency", "status", "is_balanced", "total_debits", "total_credits", "imbalance", "disclosure"],
+    "checkTrialBalance",
+  );
 }
 
 export async function runBankReconciliation(
@@ -678,20 +802,27 @@ export async function runBankReconciliation(
     bank_charges_unrecorded?: string;
     direct_credits_unrecorded?: string;
   },
+  signal?: AbortSignal,
 ): Promise<BankReconResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/bank-reconciliation`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency: "INR", ...body }),
+    signal,
   });
-  return res.data as BankReconResponse;
+  return expectRecordWithKeys<BankReconResponse>(
+    res.data,
+    ["engine_version", "currency", "is_reconciled", "status", "book_balance", "bank_statement_balance", "unexplained_difference", "disclosure"],
+    "runBankReconciliation",
+  );
 }
 
 export async function generateFinancialStatementsFromXlsx(
   token: string,
   workspaceId: string,
   file: File,
+  signal?: AbortSignal,
 ): Promise<FinancialStatementsResponse> {
   if (file.size === 0) {
     throw new ApiError(422, "Uploaded file is empty.");
@@ -708,8 +839,13 @@ export async function generateFinancialStatementsFromXlsx(
       "X-Filename": sanitizeHeaderFilename(file.name),
     },
     body: file,
+    signal,
   });
-  return res.data as FinancialStatementsResponse;
+  return expectRecordWithKeys<FinancialStatementsResponse>(
+    res.data,
+    ["engine_version", "company_name", "currency", "trial_balance", "statements_available", "disclosure"],
+    "generateFinancialStatementsFromXlsx",
+  );
 }
 
 export async function generateFinancialStatementsFromLines(
@@ -724,14 +860,20 @@ export async function generateFinancialStatementsFromLines(
     debit: string;
     credit: string;
   }>,
+  signal?: AbortSignal,
 ): Promise<FinancialStatementsResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/financial-statements`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ company_name: companyName, currency: "INR", lines }),
+    signal,
   });
-  return res.data as FinancialStatementsResponse;
+  return expectRecordWithKeys<FinancialStatementsResponse>(
+    res.data,
+    ["engine_version", "company_name", "currency", "trial_balance", "statements_available", "disclosure"],
+    "generateFinancialStatementsFromLines",
+  );
 }
 
 export async function simulateRunway(
@@ -749,12 +891,18 @@ export async function simulateRunway(
     mom_revenue_growth_pct?: string;
     horizon_months?: number;
   },
+  signal?: AbortSignal,
 ): Promise<RunwaySimulationResponse> {
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/simulate`, {
     method: "POST",
     token,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal,
   });
-  return res.data as RunwaySimulationResponse;
+  return expectRecordWithKeys<RunwaySimulationResponse>(
+    res.data,
+    ["engine_version", "currency", "stateless", "as_of_date", "baseline", "simulated", "disclosure"],
+    "simulateRunway",
+  );
 }

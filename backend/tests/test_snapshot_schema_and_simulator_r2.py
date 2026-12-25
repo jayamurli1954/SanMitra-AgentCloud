@@ -119,3 +119,51 @@ def test_simulate_runway_rejects_extreme_magnitudes() -> None:
             monthly_revenue=Decimal("1000"),
             monthly_opex=Decimal("2000"),
         )
+
+
+def test_build_snapshot_v1_includes_ar_aging_and_control_totals() -> None:
+    from app.ingestion.schemas import build_snapshot_v1
+
+    snap = build_snapshot_v1(
+        {
+            "company_id": "SM-001",
+            "company_name": "Acme Trading Pvt Ltd",
+            "as_of_date": "2026-12-10",
+            "financial_year_start": "2026-04-01",
+            "currency": "INR",
+            "cash_and_bank": "250000.00",
+            "ar_control_total": "20000.00",
+            "ap_control_total": "12000.00",
+            "gst_registration_type": "regular",
+            "gst_payable": "4500.00",
+        },
+        [
+            {
+                "side": "receivables",
+                "party": "Alpha Retail",
+                "bill_no": "AR-1",
+                "bill_date": "2026-11-01",
+                "due_date": None,
+                "due_date_status": "unknown",
+                "pending_amount": "20000.00",
+                "source_sheet": "Receivables",
+                "source_row": 2,
+            },
+            {
+                "side": "payables",
+                "party": "Gamma Supply",
+                "bill_no": "AP-1",
+                "bill_date": "2026-11-10",
+                "due_date": "2026-12-20",
+                "pending_amount": "12000.00",
+            },
+        ],
+    )
+    assert snap.company_id == "SM-001"
+    assert snap.ar_control_total == Decimal("20000.00")
+    assert snap.ap_control_total == Decimal("12000.00")
+    assert snap.gst_registration_type == "regular"
+    assert len(snap.ar_aging) == 1
+    assert snap.ar_aging[0].due_date_status == "unknown"
+    assert len(snap.ap_aging) == 1
+    assert snap.gst_summary is not None and snap.gst_summary.gst_payable == Decimal("4500.00")

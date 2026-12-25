@@ -110,6 +110,26 @@ function optDecimalStr(obj: Record<string, unknown>, key: string, ctx: string): 
   return v;
 }
 
+/**
+ * Lightweight fail-closed contract guard for JSON API objects (FE-F05).
+ * Ensures the payload is a plain object containing every required top-level key.
+ */
+export function expectRecordWithKeys<T>(
+  raw: unknown,
+  requiredKeys: ReadonlyArray<string>,
+  ctx: string,
+): T {
+  if (!isRecord(raw)) {
+    throw new ContractValidationError(`Invalid ${ctx}: expected JSON object.`);
+  }
+  for (const key of requiredKeys) {
+    if (!(key in raw)) {
+      throw new ContractValidationError(`Invalid ${ctx}: missing required field "${key}".`);
+    }
+  }
+  return raw as T;
+}
+
 export function parseSessionInfo(raw: unknown): SessionInfo {
   if (!isRecord(raw) || !isRecord(raw.user) || !isRecord(raw.session)) {
     throw new ContractValidationError("Invalid auth session response structure.");
