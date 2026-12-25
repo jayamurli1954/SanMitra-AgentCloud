@@ -12,7 +12,7 @@ Build an independent, commercially subscribable CFO Agent for small and medium b
 - Security and tenant boundaries are part of the design from the beginning and require negative tests before any isolation claim.
 
 ## Current engineering goal
-Phase 3A is formally closed, and Phase 3B.0 (architecture and security design) is ratified and closed. **Phase 3B.1 (PostgreSQL schema, RLS, and Linux CI `postgres:16`)** is currently authorized; Phase 3B.2+ (authentication, frontend, CFO Agent logic, and later phases) remain gated on separate approval.
+Phases 0–3E, 3F.2/3F.3, and Phase R2 Slices 1–12 plus PR `#49` CI/security/correctness fixes are merged into `main` (`9f2dda29`). Production readiness (live Supabase Auth, operational readiness PR `#33`, staging/B4 gates, and independent Founder/accountant sign-offs `SF-P04`, `FI-P03`, `C-06`) remains separately gated on Founder approval.
 
 ## Phase 3A completion conditions
 - Architecture and foundational engineering decisions are documented with approved/proposed/open status.
