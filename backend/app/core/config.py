@@ -40,6 +40,11 @@ def validate_auth_settings(settings: Settings) -> None:
         raise ValueError("AUTH_CLOCK_SKEW_SECONDS must be between 0 and 30")
     if settings.auth_access_token_max_ttl_seconds <= 0:
         raise ValueError("AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS must be positive")
+    max_allowed_access_ttl = 28_800 if env in _ALLOWED_LOCAL_TEST_ENVS else 3_600
+    if settings.auth_access_token_max_ttl_seconds > max_allowed_access_ttl:
+        raise ValueError(
+            f"AUTH_ACCESS_TOKEN_MAX_TTL_SECONDS must be <= {max_allowed_access_ttl} for environment {env!r}"
+        )
     if (
         settings.auth_session_max_lifetime_seconds <= 0
         or settings.auth_session_max_lifetime_seconds > 604_800

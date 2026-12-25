@@ -119,16 +119,35 @@ def compute_financial_statements(
     indirect_opex = _ZERO
     finance_costs = _ZERO
     depreciation = _ZERO
+    tax_expense = _ZERO
 
     fixed_assets = _ZERO
     current_assets = _ZERO
     capital_and_reserves = _ZERO
     non_current_liabilities = _ZERO
     current_liabilities = _ZERO
+    unrecognized_subtypes: list[dict[str, str]] = []
+
+    known_subtypes: dict[str, frozenset[str]] = {
+        "income": frozenset({"", "sales", "revenue", "operating", "other"}),
+        "expense": frozenset({"", "cogs", "direct", "purchases", "indirect", "opex", "operating", "finance", "interest", "depreciation", "tax", "income_tax", "tax_expense"}),
+        "asset": frozenset({"", "fixed", "contra_asset", "non_current", "current", "current_contra_asset", "cash", "bank", "receivable", "inventory"}),
+        "equity": frozenset({"", "capital", "reserves", "retained_earnings", "equity"}),
+        "liability": frozenset({"", "loan", "non_current", "current", "creditor", "payable", "tax_payable"}),
+    }
 
     for ln in lines:
         atype = ln.account_type.strip().lower()
         sub = (ln.subtype or "").strip().lower()
+        if sub and sub not in known_subtypes.get(atype, frozenset()):
+            unrecognized_subtypes.append(
+                {
+                    "account_code": ln.account_code.strip(),
+                    "account_name": ln.account_name.strip(),
+                    "account_type": atype,
+                    "subtype": sub,
+                }
+            )
         if atype == "income":
             net = ln.credit - ln.debit
             if sub == "other":
@@ -139,15 +158,19 @@ def compute_financial_statements(
             net = ln.debit - ln.credit
             if sub in ("cogs", "direct", "purchases"):
                 cogs_direct += net
-            elif sub == "finance":
+            elif sub in ("finance", "interest"):
                 finance_costs += net
             elif sub == "depreciation":
                 depreciation += net
+            elif sub in ("tax", "income_tax", "tax_expense"):
+                tax_expense += net
             else:
                 indirect_opex += net
         elif atype == "asset":
             net = ln.debit - ln.credit
-            if sub in ("fixed", "contra_asset", "non_current"):
+            if sub == "current_contra_asset":
+                current_assets += net
+            elif sub in ("fixed", "contra_asset", "non_current"):
                 fixed_assets += net
             else:
                 current_assets += net
@@ -163,7 +186,8 @@ def compute_financial_statements(
     gross_profit = sales_rev - cogs_direct
     ebitda = gross_profit + other_income - indirect_opex
     ebit = ebitda - depreciation
-    net_profit = ebit - finance_costs
+    pbt = ebit - finance_costs
+    net_profit = pbt - tax_expense
 
     with localcontext() as ctx:
         ctx.prec = 28
@@ -192,6 +216,7 @@ def compute_financial_statements(
         "statements_available": True,
         "withheld_reason": None,
         "unmapped_accounts": [],
+        "unrecognized_subtypes": unrecognized_subtypes,
         "trading_account": {
             "sales_revenue": dec2(sales_rev),
             "cogs_and_direct_expenses": dec2(cogs_direct),
@@ -206,6 +231,8 @@ def compute_financial_statements(
             "depreciation": dec2(depreciation),
             "ebit": dec2(ebit),
             "finance_costs": dec2(finance_costs),
+            "profit_before_tax": dec2(pbt),
+            "tax_expense": dec2(tax_expense),
             "net_profit": dec2(net_profit),
             "net_margin_pct": net_margin_pct,
         },
@@ -225,6 +252,7 @@ def compute_financial_statements(
         },
         "disclosure": (
             "Prepared deterministically from balanced Trial Balance lines (CFO-02). "
+            "Net margin % is computed as Net Profit divided by Sales Revenue. "
             "Management accounts only; statutory presentation, tax adjustments, and audit assurance require qualified human review (A4)."
         ),
     }

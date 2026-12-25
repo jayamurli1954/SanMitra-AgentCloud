@@ -445,3 +445,38 @@ test("BA-GAP-01: client-side workbook size validation enforces exact 5 MiB limit
   const validFollowUpResult = validateWorkbookFileSize(4096);
   assert.equal(validFollowUpResult, null);
 });
+
+test("FE-P01: FAIL_CLOSED_REVALIDATE clears access even when activeUploadId is null", () => {
+  const authed = appReducer(INITIAL_STATE, {
+    type: "SET_AUTH",
+    token: "tok-1",
+    session: {
+      user: { id: "u-1", email: "a@b.test", full_name: "A", status: "active", email_verified: true },
+      session: { session_id: "s-1", provider_session_id: "ps-1", status: "active", authenticated_at: "2026-12-25T00:00:00Z", expires_at: "2026-12-26T00:00:00Z" },
+    },
+    onboarding: {
+      stage: "ready_for_agent_setup",
+      has_active_workspace: true,
+      has_entitled_agent: true,
+      onboarding_complete: true,
+      workspaces: [{ workspace_id: "w-1", name: "Co", slug: "co", role: "owner", membership_status: "active", cfo_agent_entitled: true }],
+    },
+  });
+  assert.equal(authed.activeUploadId, null);
+  const failed = appReducer(authed, {
+    type: "FAIL_CLOSED_REVALIDATE",
+    sessionGeneration: authed.sessionGeneration,
+    error: "Unable to verify continued workspace authorization. Sensitive reports have been cleared.",
+  });
+  assert.equal(failed.accessRevoked, true);
+  assert.equal(failed.serviceUnavailable, true);
+  assert.equal(failed.generation, authed.generation + 1);
+  // Stale sessionGeneration must be ignored.
+  const stale = appReducer(authed, {
+    type: "FAIL_CLOSED_REVALIDATE",
+    sessionGeneration: authed.sessionGeneration - 1,
+    error: "stale",
+  });
+  assert.equal(stale.accessRevoked, false);
+});
+

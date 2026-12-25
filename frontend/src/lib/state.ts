@@ -150,6 +150,11 @@ export type AppAction =
       revoked?: boolean;
       missingUpload?: boolean;
       serviceUnavailable?: boolean;
+    }
+  | {
+      type: "FAIL_CLOSED_REVALIDATE";
+      sessionGeneration: number;
+      error: string;
     };
 
 export function classifyAuthFailure(
@@ -486,6 +491,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
                 error: action.error,
               }
             : {}),
+      };
+    }
+    case "FAIL_CLOSED_REVALIDATE": {
+      if (action.sessionGeneration !== state.sessionGeneration) return state;
+      return {
+        ...state,
+        loadingReport: false,
+        accessRevoked: true,
+        serviceUnavailable: true,
+        activeUploadId: null,
+        intelligence: null,
+        brief: null,
+        uploads: [],
+        uploadsTotal: 0,
+        reportError: action.error,
+        error: action.error,
+        generation: state.generation + 1,
       };
     }
   }

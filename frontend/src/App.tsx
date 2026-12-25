@@ -177,7 +177,7 @@ export default function App() {
         sessionExpired: true,
         error: "Signed out due to 5 minutes of inactivity. Please sign in again.",
       });
-      if (tok && !DEV_TOKEN_AUTH_ENABLED) void logoutSession(tok);
+      if (tok && !import.meta.env.DEV) void logoutSession(tok);
     };
 
     let timerId = window.setTimeout(handleIdleTimeout, IDLE_TIMEOUT_MS);
@@ -235,15 +235,9 @@ export default function App() {
       if (revalidateFailuresRef.current >= MAX_CONSECUTIVE_REVALIDATE_FAILURES) {
         // FE-P01: Fail closed when continued authorization cannot be verified beyond tolerance.
         dispatch({
-          type: "APPLY_REPORT_ERROR",
+          type: "FAIL_CLOSED_REVALIDATE",
           sessionGeneration: capturedSessionGen,
-          generation: genRef.current,
-          requestId: ++reportReqSeqRef.current,
-          workspaceId: activeWsRef.current ?? "",
-          uploadId: activeUploadRef.current ?? "",
           error: "Unable to verify continued workspace authorization. Sensitive reports have been cleared.",
-          revoked: true,
-          serviceUnavailable: true,
         });
       }
       return false;

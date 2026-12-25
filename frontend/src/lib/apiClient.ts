@@ -51,6 +51,7 @@ import {
   parseUploadSummary,
   parseWorkspaceAgentListResponse,
   parseWorkspaceCreateResponse,
+  validateWorkbookFileSize,
 } from "./validators";
 
 export class ApiError extends Error {
@@ -172,6 +173,13 @@ export async function downloadTemplateBlob(
   return response.blob();
 }
 
+function sanitizeHeaderFilename(name: string): string {
+  const base = name.replace(/\\/g, "/").split("/").pop() ?? "upload.xlsx";
+  // HTTP fetch headers must contain only ISO-8859-1 characters; restrict to printable ASCII safe set.
+  const ascii = base.replace(/[^\x20-\x7e]/g, "_").replace(/[\r\n"]/g, "_").trim();
+  return (ascii || "upload.xlsx").slice(0, 255);
+}
+
 export async function uploadFinancialWorkbook(
   token: string,
   workspaceId: string,
@@ -183,7 +191,7 @@ export async function uploadFinancialWorkbook(
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "X-Filename": file.name,
+      "X-Filename": sanitizeHeaderFilename(file.name),
     },
     body: file,
     signal,
@@ -685,12 +693,18 @@ export async function generateFinancialStatementsFromXlsx(
   workspaceId: string,
   file: File,
 ): Promise<FinancialStatementsResponse> {
+  if (file.size === 0) {
+    throw new ApiError(422, "Uploaded file is empty.");
+  }
+  if (file.size > MAX_UPLOAD_BYTES_CLIENT) {
+    throw new ApiError(413, "Uploaded workbook exceeds the 5 MiB limit.");
+  }
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/financial-statements-upload`, {
     method: "POST",
     token,
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "X-Filename": file.name,
+      "X-Filename": sanitizeHeaderFilename(file.name),
     },
     body: file,
   });
