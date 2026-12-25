@@ -18,6 +18,7 @@ import {
   MAX_WORKBOOK_UPLOAD_BYTES,
   WORKBOOK_TOO_LARGE_MESSAGE,
   assertReportIdentity,
+  expectRecordWithKeys,
   parseBusinessBriefResponse,
   parseCfoIntelligence,
   parseMemberListResponse,
@@ -478,5 +479,13 @@ test("FE-P01: FAIL_CLOSED_REVALIDATE clears access even when activeUploadId is n
     error: "stale",
   });
   assert.equal(stale.accessRevoked, false);
+});
+
+test("FE-F05: expectRecordWithKeys fails closed on non-objects, arrays, and missing keys", () => {
+  const ok = expectRecordWithKeys({ engine_version: "1.0.0", currency: "INR" }, ["engine_version", "currency"], "sample");
+  assert.equal(ok.currency, "INR");
+  assert.throws(() => expectRecordWithKeys(null, ["a"], "sample"), ContractValidationError);
+  assert.throws(() => expectRecordWithKeys(["a"], ["0"], "sample"), ContractValidationError);
+  assert.throws(() => expectRecordWithKeys({ a: 1 }, ["a", "b"], "sample"), ContractValidationError);
 });
 

@@ -32,6 +32,21 @@ def _coerce_exact_decimal(value: Any) -> Decimal:
 ExactDecimal = Annotated[Decimal, BeforeValidator(_coerce_exact_decimal)]
 
 
+class ArAgingItemSchemaV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    party: str = Field(min_length=1, max_length=200)
+    bill_no: str = Field(min_length=1, max_length=100)
+    bill_date: date
+    due_date: date | None = None
+    due_date_status: Literal["known", "unknown"] = "known"
+    pending_amount: ExactDecimal
+    original_amount: ExactDecimal | None = None
+    paid_amount: ExactDecimal | None = None
+    source_sheet: str | None = Field(default=None, max_length=64)
+    source_row: int | None = None
+
+
 class ApAgingItemSchemaV1(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -59,6 +74,7 @@ class SnapshotSchemaV1(BaseModel):
 
     schema_version: Literal["v1"] = "v1"
     source_type: SnapshotSourceType = "manual_xlsx"
+    company_id: str | None = Field(default=None, max_length=120)
     company_name: str = Field(min_length=1, max_length=200)
     as_of_date: date
     financial_year_start: date
@@ -66,8 +82,85 @@ class SnapshotSchemaV1(BaseModel):
     cash_and_bank: ExactDecimal | None = None
     income_fytd: ExactDecimal | None = None
     expense_fytd: ExactDecimal | None = None
+    ar_control_total: ExactDecimal | None = None
+    ap_control_total: ExactDecimal | None = None
+    gst_registration_type: str | None = Field(default=None, max_length=60)
+    ar_aging: list[ArAgingItemSchemaV1] = Field(default_factory=list)
     ap_aging: list[ApAgingItemSchemaV1] = Field(default_factory=list)
     gst_summary: GstSummarySchemaV1 | None = None
+
+
+def build_snapshot_v1(
+    summary: dict[str, Any],
+    items: list[dict[str, Any]],
+    *,
+    source_type: SnapshotSourceType = "manual_xlsx",
+) -> SnapshotSchemaV1:
+    """Construct and validate a canonical SnapshotSchemaV1 from parsed ingestion output."""
+    ar_aging: list[ArAgingItemSchemaV1] = []
+    ap_aging: list[ApAgingItemSchemaV1] = []
+    for item in items:
+        side = item.get("side")
+        if side == "receivables":
+            ar_aging.append(
+                ArAgingItemSchemaV1(
+                    party=item["party"],
+                    bill_no=item["bill_no"],
+                    bill_date=date.fromisoformat(item["bill_date"]) if isinstance(item["bill_date"], str) else item["bill_date"],
+                    due_date=(
+                        date.fromisoformat(item["due_date"])
+                        if isinstance(item.get("due_date"), str)
+                        else item.get("due_date")
+                    ),
+                    due_date_status=item.get("due_date_status") or ("known" if item.get("due_date") else "unknown"),
+                    pending_amount=item["pending_amount"],
+                    original_amount=item.get("original_amount"),
+                    paid_amount=item.get("paid_amount"),
+                    source_sheet=item.get("source_sheet"),
+                    source_row=item.get("source_row"),
+                )
+            )
+        elif side == "payables":
+            ap_aging.append(
+                ApAgingItemSchemaV1(
+                    party=item["party"],
+                    bill_no=item["bill_no"],
+                    bill_date=date.fromisoformat(item["bill_date"]) if isinstance(item["bill_date"], str) else item["bill_date"],
+                    due_date=(
+                        date.fromisoformat(item["due_date"])
+                        if isinstance(item.get("due_date"), str)
+                        else item.get("due_date")
+                    ),
+                    pending_amount=item["pending_amount"],
+                    is_msme=bool(item.get("is_msme", False)),
+                )
+            )
+
+    raw_as_of = summary.get("as_of_date")
+    raw_fy = summary.get("financial_year_start")
+    if raw_as_of is None or raw_fy is None:
+        raise ValueError("as_of_date and financial_year_start are required to build SnapshotSchemaV1.")
+
+    gst_payable = summary.get("gst_payable")
+    gst_summary = GstSummarySchemaV1(gst_payable=gst_payable) if gst_payable is not None else None
+
+    return SnapshotSchemaV1(
+        source_type=source_type,
+        company_id=summary.get("company_id"),
+        company_name=summary.get("company_name") or "",
+        as_of_date=date.fromisoformat(raw_as_of) if isinstance(raw_as_of, str) else raw_as_of,
+        financial_year_start=date.fromisoformat(raw_fy) if isinstance(raw_fy, str) else raw_fy,
+        currency=summary.get("currency") or "INR",
+        cash_and_bank=summary.get("cash_and_bank"),
+        income_fytd=summary.get("income_fytd"),
+        expense_fytd=summary.get("expense_fytd"),
+        ar_control_total=summary.get("ar_control_total"),
+        ap_control_total=summary.get("ap_control_total"),
+        gst_registration_type=summary.get("gst_registration_type"),
+        ar_aging=ar_aging,
+        ap_aging=ap_aging,
+        gst_summary=gst_summary,
+    )
 
 
 class ValidationIssueResponse(BaseModel):

@@ -132,6 +132,14 @@ class ParseResult:
     items: list[dict[str, Any]] = field(default_factory=list)
     issues: list[ParseIssue] = field(default_factory=list)
 
+    def to_snapshot_v1(self, *, source_type: str = "manual_xlsx") -> Any:
+        """Convert an accepted ParseResult into the canonical frozen SnapshotSchemaV1 contract."""
+        from app.ingestion.schemas import build_snapshot_v1
+
+        if self.status != "accepted":
+            raise ValueError("Cannot build SnapshotSchemaV1 from a rejected ParseResult.")
+        return build_snapshot_v1(self.summary, self.items, source_type=source_type)  # type: ignore[arg-type]
+
 
 def _norm(value: Any) -> str:
     text = str(value or "").strip().lower().replace("&", " and ")

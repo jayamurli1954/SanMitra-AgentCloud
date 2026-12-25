@@ -337,3 +337,55 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
             for uid in created_user_ids:
                 conn.execute(text("DELETE FROM public.auth_sessions WHERE user_id = :u"), {"u": uid})
         mig_eng.dispose()
+
+
+@requires_pg
+def test_migration_0013_writer_rls_and_infinity_guards() -> None:
+    """Verify migration 20261225_0013 enforces writer-only RLS and rejects Infinity/-Infinity."""
+    assert APP_URL and MIGRATOR_URL
+    mig_eng = create_engine(MIGRATOR_URL)
+    app_eng = create_engine(APP_URL)
+    try:
+        with mig_eng.connect() as conn:
+            owner = conn.execute(
+                text(
+                    "SELECT pg_get_userbyid(p.proowner) "
+                    "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                    "WHERE n.nspname = 'public' AND p.proname = 'is_active_entitled_cfo_writer'"
+                )
+            ).scalar()
+            assert owner == "agentcloud_security_definer"
+            app_exec = conn.execute(
+                text("SELECT has_function_privilege('agentcloud_app', 'public.is_active_entitled_cfo_writer(uuid)', 'EXECUTE')")
+            ).scalar()
+            assert app_exec is True
+            sync_exec = conn.execute(
+                text("SELECT has_function_privilege('agentcloud_auth_sync', 'public.is_active_entitled_cfo_writer(uuid)', 'EXECUTE')")
+            ).scalar()
+            assert sync_exec is False
+
+            for tbl, cname in (
+                ("cfo_management_actions", "ck_cfo_ma_expected_finite"),
+                ("cfo_management_actions", "ck_cfo_ma_verified_finite"),
+                ("cfo_compliance_obligations", "ck_cfo_co_exposure_finite"),
+            ):
+                condef = conn.execute(
+                    text(
+                        "SELECT pg_get_constraintdef(c.oid) "
+                        "FROM pg_constraint c "
+                        "JOIN pg_class t ON t.oid = c.conrelid "
+                        "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                        "WHERE n.nspname = 'public' AND t.relname = :t AND c.conname = :cname"
+                    ),
+                    {"t": tbl, "cname": cname},
+                ).scalar()
+                assert condef is not None, f"Missing constraint {cname} on {tbl}"
+                for marker in ("NaN", "Infinity", "-Infinity"):
+                    assert marker in condef, f"{cname} missing {marker}: {condef}"
+
+        # Confirm writer RLS helper fails closed without active writer context.
+        with app_eng.connect() as conn:
+            assert conn.execute(text("SELECT public.is_active_entitled_cfo_writer(:w)"), {"w": str(uuid4())}).scalar() is False
+    finally:
+        app_eng.dispose()
+        mig_eng.dispose()
