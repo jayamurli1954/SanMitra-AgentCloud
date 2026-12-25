@@ -696,8 +696,9 @@ export async function generateFinancialStatementsFromXlsx(
   if (file.size === 0) {
     throw new ApiError(422, "Uploaded file is empty.");
   }
-  if (file.size > MAX_UPLOAD_BYTES_CLIENT) {
-    throw new ApiError(413, "Uploaded workbook exceeds the 5 MiB limit.");
+  const sizeErr = validateWorkbookFileSize(file.size);
+  if (sizeErr) {
+    throw new ApiError(413, sizeErr);
   }
   const res = await requestJson(`/api/v1/workspaces/${workspaceId}/cfo/accounting/financial-statements-upload`, {
     method: "POST",

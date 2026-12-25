@@ -144,16 +144,20 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
             created_user_ids.extend([owner_uid, rev_uid, s_other["user"]["id"]])
 
             # Create Workspace A & Workspace B.
-            ws_a = client.post(
+            r_ws_a = client.post(
                 "/api/v1/onboarding/workspace",
                 headers={"Authorization": f"Bearer {owner_tok}"},
                 json={"name": "R2 Test WS A", "slug": f"r2-a-{uuid4().hex[:8]}"},
-            ).json()["workspace_id"]
-            ws_b = client.post(
+            )
+            assert r_ws_a.status_code == 201, r_ws_a.text
+            ws_a = r_ws_a.json()["workspace"]["id"]
+            r_ws_b = client.post(
                 "/api/v1/onboarding/workspace",
                 headers={"Authorization": f"Bearer {other_tok}"},
                 json={"name": "R2 Test WS B", "slug": f"r2-b-{uuid4().hex[:8]}"},
-            ).json()["workspace_id"]
+            )
+            assert r_ws_b.status_code == 201, r_ws_b.text
+            ws_b = r_ws_b.json()["workspace"]["id"]
             created_ws_ids.extend([ws_a, ws_b])
 
             _grant_cfo_entitlement(mig_eng, ws_a)
