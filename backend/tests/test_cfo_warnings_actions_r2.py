@@ -319,10 +319,15 @@ def test_cfo17_cfo18_persistence_idempotency_independence_and_rls(monkeypatch) -
             assert len(hist.json()["history"]) >= 6
     finally:
         with mig_eng.begin() as conn:
+            # cfo_* tables have FORCE RLS with no DELETE policy (agentcloud_migrator has NOBYPASSRLS);
+            # TRUNCATE is an owner-level operation so it cleanly resets the isolated test DB tables.
+            conn.execute(
+                text(
+                    "TRUNCATE TABLE public.cfo_action_history, "
+                    "public.cfo_management_actions, public.cfo_warning_signals"
+                )
+            )
             for ws_id in created_ws_ids:
-                conn.execute(text("DELETE FROM public.cfo_action_history WHERE workspace_id = :w"), {"w": ws_id})
-                conn.execute(text("DELETE FROM public.cfo_management_actions WHERE workspace_id = :w"), {"w": ws_id})
-                conn.execute(text("DELETE FROM public.cfo_warning_signals WHERE workspace_id = :w"), {"w": ws_id})
                 conn.execute(text("DELETE FROM public.financial_validation_issues WHERE workspace_id = :w"), {"w": ws_id})
                 conn.execute(text("DELETE FROM public.financial_snapshot_items WHERE workspace_id = :w"), {"w": ws_id})
                 conn.execute(text("DELETE FROM public.financial_uploads WHERE workspace_id = :w"), {"w": ws_id})
