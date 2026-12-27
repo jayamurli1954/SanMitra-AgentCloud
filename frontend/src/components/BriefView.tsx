@@ -133,9 +133,9 @@ export function BriefView({
 
       <article className="card brief-doc">
         <header className="brief-header">
-          <img src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" className="brief-logo" />
+          <img src="/mitracfo-logo-sidebar.jpg" alt="MitraCFO" className="brief-logo" />
           <div>
-            <p className="eyebrow">OFFICEMITRA VIRTUAL CFO &middot; BUSINESS BRIEF</p>
+            <p className="eyebrow">MITRACFO &middot; BUSINESS BRIEF</p>
             <h3>{lin.company_name}</h3>
             <p className="card-sub">
               Company ID: {lin.company_id} &middot; FY Start: {lin.financial_year_start ?? "Not provided"} &middot; Reporting Date: {lin.as_of_date} &middot; Evaluation Date: {lin.evaluation_date} &middot; Currency: {lin.currency}

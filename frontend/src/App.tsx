@@ -607,7 +607,7 @@ export default function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <img className="auth-logo" src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" />
+          <img className="auth-logo" src="/mitracfo-logo-stacked.png" alt="MitraCFO — From Books to Boardroom." />
           <p className="eyebrow">INTELLIGENT AGENTS. SMARTER BUSINESS.</p>
           <h1>CFO financial intelligence built for clarity.</h1>
           {state.error && <div className="banner banner--high" role="alert">{state.error}</div>}
@@ -672,7 +672,7 @@ export default function App() {
     return (
       <main className="auth-shell">
         <div className="auth-card">
-          <img className="auth-logo" src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" />
+          <img className="auth-logo" src="/mitracfo-logo-stacked.png" alt="MitraCFO — From Books to Boardroom." />
           <p className="eyebrow">ONBOARDING</p>
           <h1>Create your business workspace</h1>
           <p className="card-sub">Signed in as {state.session.user.email}</p>
@@ -710,10 +710,10 @@ export default function App() {
         aria-label="Primary navigation"
       >
         <div className="sidebar-brand">
-          <img src="/officemitra-virtual-cfo-logo.jpg" alt="OfficeMitra Virtual CFO" className="sidebar-logo" />
+          <img src="/mitracfo-logo-sidebar.jpg" alt="MitraCFO" className="sidebar-logo" />
           <div>
             <p className="eyebrow">SANMITRA</p>
-            <strong>OfficeMitra</strong>
+            <strong>MitraCFO</strong>
           </div>
         </div>
         <nav className="sidebar-nav">
