@@ -633,10 +633,34 @@ export default function App() {
               </form>
             </>
           ) : (
-            <div className="banner banner--info" role="status">
-              Customer sign-in is disabled in this production build until live Supabase Authentication is enabled.
-              Developer token login is restricted to approved development/test builds.
-            </div>
+            <>
+              <div className="banner banner--info" role="status">
+                Customer sign-in is disabled in this production build until live Supabase Authentication is enabled.
+                Developer token login is restricted to approved development/test builds.
+              </div>
+              <div className="auth-form" style={{ marginTop: "1rem" }}>
+                <a
+                  className="btn btn--primary"
+                  href="https://www.sanmitratech.in/mitracfo.html#pricing"
+                  style={{ textAlign: "center", textDecoration: "none" }}
+                >
+                  View MitraCFO Plans &amp; Subscriptions
+                </a>
+                <a
+                  className="btn btn--secondary"
+                  href="https://www.sanmitratech.in/contact.html?topic=MitraCFO+Pilot+Access"
+                  style={{ textAlign: "center", textDecoration: "none" }}
+                >
+                  Request Pilot Workspace Credentials
+                </a>
+                <a
+                  href="https://www.sanmitratech.in/mitracfo.html"
+                  style={{ textAlign: "center", fontSize: "0.88rem", marginTop: "0.25rem" }}
+                >
+                  &larr; Back to MitraCFO Overview (sanmitratech.in)
+                </a>
+              </div>
+            </>
           )}
         </div>
       </main>
