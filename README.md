@@ -1,8 +1,8 @@
-# SanMitra AgentCloud
+# MitraCFO (`SanMitra AgentCloud`)
 
-SanMitra AgentCloud is an independent commercial product. The first product is the CFO Agent with an integrated Business Brief. It is intended to give small and medium businesses traceable financial decision support while they retain their accounting systems.
+**MitraCFO** (`mitracfo.sanmitratech.in`) is SanMitra Tech Solutions' cloud Virtual CFO and Executive Board Pack product. It gives small and medium businesses and Chartered Accountants deterministic financial decision support (Financial Statements, Working Capital, CapEx, Risk, Compliance, What-If Runway Simulator, and Business Brief) while they retain their existing accounting systems.
 
-Current checkpoint (25 December 2026): PRs `#35`–`#49` (Phase R2 Slices 1–12 plus PR `#49` CI/security/correctness fixes) are merged into `main` at `9f2dda29` (`227` backend PostgreSQL RLS/unit tests and `11` frontend unit tests passing). Production readiness, live Supabase Auth, draft PR `#33`, and independent Founder/accountant sign-offs (`SF-P04`, `FI-P03`, `C-06`) remain open. See [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
+Current checkpoint (27 December 2026): PRs `#35`–`#52` (Phase R2 Slices 1–12, security/CI hardening, and MitraCFO branding/landing integration) are merged on `main`. Production readiness, live Supabase Auth, draft PR `#33`, and independent Founder/accountant sign-offs (`SF-P04`, `FI-P03`, `C-06`) remain open. See [`PLANS.md`](PLANS.md) and [development handover](docs/00_Project_Governance/AI_Agent_Development_Handover.md).
 
 ## Historical phase records
 
@@ -34,7 +34,7 @@ Current checkpoint (25 December 2026): PRs `#35`–`#49` (Phase R2 Slices 1–12
 - Financial figures must come from deterministic, reproducible calculations and remain traceable to source evidence.
 - AI may explain approved calculation outputs but may not create or change financial figures.
 - Build security and tenant boundaries into the design, then prove them with tests at the service boundary before claiming isolation.
-- Reference repositories `D:\sanmitra_unified-Next` and `D:\SSDV` are read-only.
+- External reference repositories are strictly read-only.
 - No production deployment, paid infrastructure, customer data, or external AI use without founder approval.
 
 ## Historical Phase 3A foundation
@@ -58,7 +58,7 @@ See [`docs/08_Implementation/01_Local_Development.md`](docs/08_Implementation/01
 
 ## Repository
 
-The private GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud). Work proceeds through a scoped pull request and independent review. A local checkout does not prove that Codex Cloud has mounted this repository or its references.
+The GitHub repository is [jayamurli1954/SanMitra-AgentCloud](https://github.com/jayamurli1954/SanMitra-AgentCloud). Work proceeds through scoped pull requests and independent review.
 
 
 ## Historical review record — Phase 3F.3 Final Browser Acceptance (`BA-F01`–`BA-F10`)
